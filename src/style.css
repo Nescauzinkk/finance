@@ -797,3 +797,20 @@ b.pos,b.neg,td.pos,td.neg{font-weight:700;}
 .fg-sub{color:var(--ink-soft);font-size:12px;padding:0 0 6px;}
 .fg-table{width:100%;font-size:12.5px;margin-bottom:10px;} .fg-table td{padding:5px 8px 5px 0;border:none;} .fg-meta{color:var(--ink-soft);}
 @media(max-width:980px){ .ob-hero{grid-template-columns:1fr;} .flow-group summary{grid-template-columns:1fr 90px 36px;} .fg-bar{display:none;} }
+
+/* ---------- Orçamento em tela larga, Dia a dia em duas colunas e gráfico de variação ---------- */
+.content.wide{max-width:none;}
+.pd-layout{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px;align-items:start;}
+.pd-col{display:flex;flex-direction:column;gap:16px;min-width:0;}
+.pd-col .section-title{margin-top:0;}
+.pd-cards.grid-4{grid-template-columns:repeat(2,1fr);}
+@media(max-width:1100px){ .pd-layout{grid-template-columns:1fr;} .pd-cards.grid-4{grid-template-columns:repeat(2,1fr);} }
+.dc-sel{stroke:var(--accent);stroke-width:2;fill:none;}
+.dc-base{stroke:var(--line);stroke-width:1;fill:none;}
+.dc-up{fill:var(--pos);} .dc-down{fill:var(--neg);} .dc-bar-fut{opacity:.55;}
+.dc-strip-t{fill:var(--ink-soft);font-size:11px;}
+.sim-btns{display:flex;gap:8px;flex-wrap:wrap;}
+.sim-chips{display:inline-flex;gap:8px;flex-wrap:wrap;vertical-align:middle;}
+.sim-chip{display:inline-flex;align-items:center;gap:8px;padding:4px 4px 4px 10px;border:1px solid var(--line-strong);background:var(--surface);font-size:13px;}
+.sim-x{border:none;background:transparent;color:var(--ink-soft);cursor:pointer;font-size:16px;line-height:1;padding:2px 6px;}
+.sim-x:hover{color:var(--neg);} .sim-x:focus-visible{outline:2px solid var(--accent-hi);outline-offset:1px;}

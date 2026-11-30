@@ -154,12 +154,18 @@ async function runVariant(variant,bundleText){
     await fillSim({value:'999999,00', mode:'avista', description:'Carro'});
     simi.futuro=!!(svgSim() && svgSim().querySelector('.dc-fut')); simi.painel=flat(doc.querySelector('#view-dashboard .dash-sim')); simi.linha=!!(svgSim()&&svgSim().querySelector('.dc-sim')); simi.negativo=/negativo a partir de/.test(simi.painel); simi.nome=/Carro/.test(simi.painel);
     svgSim().getBoundingClientRect=()=>({left:0,top:0,width:640,height:214}); svgSim().dispatchEvent(new w.MouseEvent('pointermove',{clientX:635,bubbles:true}));
-    simi.tooltip=/Com a compra/.test(flat(doc.querySelector('#view-dashboard .dc-tip')));   // só existe se ainda sobram dias no período
+    simi.tooltip=/Com a simulação/.test(flat(doc.querySelector('#view-dashboard .dc-tip')));   // só existe se ainda sobram dias no período
     doc.getElementById('sim-clear').click(); await wait(15);
-    simi.limpou=!doc.querySelector('#view-dashboard .dash-sim') && !svgSim().querySelector('.dc-sim') && /Simular uma compra/.test(doc.getElementById('btn-sim').textContent);
+    simi.limpou=!doc.querySelector('#view-dashboard .dash-sim') && !svgSim().querySelector('.dc-sim') && /Simular compra/.test(doc.getElementById('btn-sim').textContent) && /Simular renda/.test(doc.getElementById('btn-sim-renda').textContent);
     doc.getElementById('btn-sim').click(); await wait(10); const cid=doc.querySelector('#modal-form [name="cardId"]').options[0].value; doc.getElementById('m-cancel').click();
     await fillSim({value:'3000,00', mode:'parcelado', count:'10', cardId:cid}); simi.parcelado=/em 10x de R\$ 300,00/.test(simi.painel=flat(doc.querySelector('#view-dashboard .dash-sim')));
-    simi.editar=/Editar simulação/.test(doc.getElementById('btn-sim').textContent); doc.getElementById('sim-clear').click(); await wait(15);
+    // renda extra e combinação com a compra
+    doc.getElementById('btn-sim-renda').click(); await wait(10); simi.campoRepetir=!!doc.querySelector('#modal-form [name="repeat"]');
+    const fr=doc.getElementById('modal-form'); fr.querySelector('[name="value"]').value='1500,00'; fr.querySelector('[name="description"]').value='Bônus'; fr.dispatchEvent(new w.Event('submit',{cancelable:true,bubbles:true})); await wait(20);
+    const pn=flat(doc.querySelector('#view-dashboard .dash-sim')); simi.duas=(doc.querySelectorAll('#view-dashboard .sim-chip').length===2) && /Bônus/.test(pn) && /em 10x de/.test(pn); simi.rendaTexto=/Se a renda simulada chegar/.test(pn);
+    simi.removeUm=false; const del=doc.querySelector('#view-dashboard [data-sim-del]'); if(del){ del.click(); await wait(15); simi.removeUm=doc.querySelectorAll('#view-dashboard .sim-chip').length===1; }
+    simi.editar=!!doc.getElementById('sim-add-compra') && !!doc.getElementById('sim-add-renda');
+    doc.getElementById('sim-clear').click(); await wait(15);
   } else {
     await fillSim({value:'500,00', mode:'parcelado'}); simi.erroSemCartao=/Cadastre um cartão/.test(flat(doc.getElementById('toasts'))) && !doc.querySelector('#view-dashboard .dash-sim');
   }
@@ -185,6 +191,19 @@ async function runVariant(variant,bundleText){
   obx.periodo30=/Últimos 30 dias/.test(flat(doc.querySelector('#view-planejamento .period-bar')));
   await obTab('limites'); obx.limites=doc.querySelectorAll('#ob-cycle option').length;
   await obTab('dia'); const lbl=()=>flat(doc.querySelector('#view-planejamento .month-label')); const l0=lbl(); doc.getElementById('plan-prev').click(); await wait(15); obx.diaNav=lbl()!==l0 && !!doc.getElementById('plan-today');
+  obx.largo=doc.querySelector('.content').classList.contains('wide'); obx.duasColunas=doc.querySelectorAll('#view-planejamento .pd-layout > .pd-col').length===2;
+  obx.vencDireita=!!doc.querySelector('#view-planejamento .pd-layout > .pd-col:last-child [data-window]') && !!doc.querySelector('#view-planejamento .pd-layout > .pd-col:first-child .table-wrap');
+  const psvg=doc.querySelector('#view-planejamento .pd-chart svg.dc-svg');
+  if(psvg){
+    const selEl=psvg.querySelector('.dc-sel');   // some quando o dia escolhido é anterior ao primeiro dado (usuário novo)
+    obx.faixa=!!psvg.querySelector('.dc-strip') && (!!selEl || variant==='vazio');
+    psvg.getBoundingClientRect=()=>({left:0,top:0,width:640,height:298});
+    const nPts=psvg.dataset.ys.split(',').length, selX=selEl? parseFloat((selEl.getAttribute('d').match(/^M([\d.]+)/)||[0,0])[1]) : 0, selIdx=selEl? Math.round(selX/640*(nPts-1)) : 0;
+    const tIdx=selIdx<nPts/2? nPts-1 : 0, cx=tIdx/(nPts-1)*640, lab0=lbl();
+    psvg.dispatchEvent(new w.MouseEvent('pointermove',{clientX:cx,bubbles:true})); obx.tipPlan=!doc.querySelector('#view-planejamento .pd-chart .dc-tip').hidden;
+    psvg.dispatchEvent(new w.MouseEvent('click',{clientX:cx,bubbles:true})); await wait(15); obx.cliqueDia=lbl()!==lab0;
+  } else { obx.semGrafico=true; }
+  visit('dashboard'); await wait(15); obx.larguraDash=!doc.querySelector('.content').classList.contains('wide'); visit('planejamento'); await wait(15);
   await obTab('visao'); obx.volta=(doc.querySelector('#view-planejamento .ob-tab.active')||{dataset:{}}).dataset.obtab;
   info.ob=obx;
   await pass('escuro');
@@ -194,10 +213,13 @@ async function runVariant(variant,bundleText){
   return {errors:[...errors],problems:[...problems],info,clicks,temaTrocou:info.tema==='light',temaVoltou:true};
 }
 (async()=>{
-  const code=await bundle(); let falhas=0;
+  try{ await main(); }catch(e){ console.log('FALHOU  o próprio teste quebrou (um erro foi lançado no meio da simulação):\n'+(e&&e.stack? e.stack.split('\n').slice(0,6).join('\n') : e)); process.exit(1); }
+})();
+async function main(){
+  const code=await bundle(); let falhas=0, rodados=0;
   const esperado={normal:{ciclo:true},borda:{ciclo:true},vazio:{ciclo:false}};
   for(const v of ['normal','borda','vazio']){
-    const r=await runVariant(v,code); const ciclo=esperado[v].ciclo; const modo=ciclo? 'ciclo' : 'mes';
+    const r=await runVariant(v,code); rodados++; const ciclo=esperado[v].ciclo; const modo=ciclo? 'ciclo' : 'mes';
     const coerente=r.info.lanc===modo && r.info.rel===modo && r.info.dash===modo && r.info.lancCicloBtn===ciclo;
     const q=r.info.rel2, unidade=ciclo? 'ciclo' : 'mês';
     const relOk = q.projLinhas===12 && q.compSelects===2 && q.compOpcoes===31 && q.compTrocou===true && q.simLinhas===12 &&
@@ -213,11 +235,12 @@ async function runVariant(variant,bundleText){
     const fatOk = v==='normal'? (f.campo && f.botao && f.total && f.ajuste && /Criei um lançamento/.test(f.toast) && f.fechada && f.temBotaoBanco && f.menor && f.ajusteSumiu) : true;
     if(!fatOk) console.log('    Total do banco inesperado:', JSON.stringify(f));
     const sm=r.info.sim;
-    const simOk = sm.botao && (v==='vazio'? sm.erroSemCartao===true : ((sm.futuro===false || (sm.linha && (v==='normal'? sm.negativo : true) && sm.tooltip)) && sm.nome && sm.limpou && sm.parcelado && sm.editar));
+    const simOk = sm.botao && (v==='vazio'? sm.erroSemCartao===true : ((sm.futuro===false || (sm.linha && (v==='normal'? sm.negativo : true) && sm.tooltip)) && sm.nome && sm.limpou && sm.parcelado && sm.editar && sm.campoRepetir && sm.duas && sm.rendaTexto && sm.removeUm));
     if(!simOk) console.log('    Simulador inesperado:', JSON.stringify(sm));
     const x=r.info.ob;
     const obOk = x.titulo==='Orçamento' && x.abas==='Visão do período|Fluxo do dinheiro|Limites por categoria|Dia a dia' && x.ativa==='visao' && /Você pode gastar por dia até/.test(x.hero) && x.canvas && x.hoje
       && (x.sk? x.nos>=3 : x.msgVazio) && x.tipoAtivo==='tipo' && x.periodo30 && x.limites===31 && x.diaNav && x.volta==='visao'
+      && x.largo && x.duasColunas && x.vencDireita && x.larguraDash && (x.semGrafico || (x.faixa && x.tipPlan && x.cliqueDia))
       && (v==='vazio' ? true : (x.grupos>=1 && x.tip===true && /Dia a dia|Contas recorrentes/.test(x.porTipo)));
     if(!obOk) console.log('    Orçamento (abas) inesperado:', JSON.stringify(x));
     const ok=r.errors.length===0 && r.problems.length===0 && r.temaTrocou && coerente && relOk && orcOk && fatOk && simOk && obOk;
@@ -226,5 +249,6 @@ async function runVariant(variant,bundleText){
     if(!coerente) console.log(`    período padrão inconsistente (esperado "${modo}" em todas as telas)`);
     if(!ok) falhas++;
   }
+  if(rodados!==3){ console.log('FALHOU  só '+rodados+' de 3 cenários terminaram'); process.exit(1); }
   console.log(falhas? `\n${falhas} cenário(s) com falha` : '\nTudo certo nos 3 cenários.'); process.exit(falhas?1:0);
-})();
+}

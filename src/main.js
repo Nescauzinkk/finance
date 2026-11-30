@@ -1314,6 +1314,7 @@ let reportMonth = todayMonthKey();
 
 function switchView(view){
   currentView = view;
+  const content = document.querySelector('.content'); if(content) content.classList.toggle('wide', view==='planejamento');   // o Orçamento usa a largura toda
   $$('.nav-item[data-view]').forEach(b=>b.classList.toggle('active', b.dataset.view===view));
   $$('.view').forEach(v=>v.classList.remove('active'));
   document.getElementById('view-'+view).classList.add('active');
@@ -1489,16 +1490,17 @@ function dashTipHtml(info){
   const more = info.items.length>4? `<li class="dc-more">+ ${info.items.length-4} a mais</li>` : '';
   return `<div class="dc-tip-head"><b>${escapeHtml(info.label)}</b><span class="badge grey">${tag}</span></div>`
     + `<div class="dc-tip-val num ${signClass(info.value)}">${fmtCurrency(info.value)}</div>${delta}`
-    + (info.sim!==null && info.sim!==undefined? `<div class="dc-tip-sim">Com a compra: <b class="num ${signClass(info.sim)}">${fmtCurrency(info.sim)}</b> <span>(${signed(info.simDelta)})</span></div>` : '')
+    + (info.sim!==null && info.sim!==undefined? `<div class="dc-tip-sim">Com a simulação: <b class="num ${signClass(info.sim)}">${fmtCurrency(info.sim)}</b> <span>(${signed(info.simDelta)})</span></div>` : '')
     + (list || more? `<ul class="dc-tip-list">${list}${more}</ul>` : '');
 }
-function wireDashChart(wrap, pts){
+function wireDashChart(wrap, pts, opts){
   const svg = wrap.querySelector('svg.dc-svg'), tip = wrap.querySelector('.dc-tip');
   if(!svg || !tip || pts.length<2) return;
   const W = Number(svg.dataset.w), H = Number(svg.dataset.h), ys = svg.dataset.ys.split(',').map(Number), n = pts.length;
   const guide = svg.querySelector('.dc-guide'), dot = svg.querySelector('.dc-hover');
   const ti = Math.max(0, pts.findIndex(p=>p.date===todayISO()));
-  let cur = -1;
+  const pick = (i)=>{ if(opts && typeof opts.onPick==='function') opts.onPick(pts[Math.max(0,Math.min(n-1,i))].date); };
+  let cur = -1, touchPrev = -2;
   const show = (i)=>{
     i = Math.max(0, Math.min(n-1, i)); cur = i;
     const x = i/(n-1)*W, y = ys[i];
@@ -1514,20 +1516,24 @@ function wireDashChart(wrap, pts){
   const hide = ()=>{ cur = -1; guide.setAttribute('visibility','hidden'); dot.setAttribute('visibility','hidden'); tip.hidden = true; };
   const idxAt = (cx)=>{ const r = svg.getBoundingClientRect(); return r.width? Math.round((cx-r.left)/r.width*(n-1)) : 0; };
   svg.addEventListener('pointermove', e=>show(idxAt(e.clientX)));
-  svg.addEventListener('pointerdown', e=>show(idxAt(e.clientX)));
-  svg.addEventListener('pointerleave', e=>{ if(e.pointerType!=='touch') hide(); });   // no toque, o cartão fica até você tocar de novo
+  svg.addEventListener('pointerdown', e=>{ touchPrev = e.pointerType==='touch'? cur : -2; show(idxAt(e.clientX)); });
+  // mouse: um clique vai até o dia. toque: o 1º toque mostra o dia; tocar de novo no mesmo dia vai até ele
+  svg.addEventListener('click', e=>{ const i = idxAt(e.clientX); const ok = touchPrev===-2 || touchPrev===i; touchPrev = -2; if(ok) pick(i); });
+  svg.addEventListener('pointerleave', e=>{ if(e.pointerType!=='touch') hide(); });
   svg.addEventListener('focus', ()=>{ if(cur<0) show(ti); });
   svg.addEventListener('blur', hide);
   svg.addEventListener('keydown', e=>{
     if(e.key==='ArrowRight'){ e.preventDefault(); show(cur<0? ti : cur+1); }
     else if(e.key==='ArrowLeft'){ e.preventDefault(); show(cur<0? ti : cur-1); }
+    else if(e.key==='Enter' && cur>=0){ e.preventDefault(); pick(cur); }
     else if(e.key==='Escape') hide();
   });
 }
-function dashChartSvg(pts){
+function dashChartSvg(pts, opts){
+  opts = opts || {};
   const today = todayISO();
   if(pts.length<2) return '<div class="dash-note">Ainda não há dados suficientes para mostrar a evolução do saldo.</div>';
-  const W=640, H=214, top=26, bot=26, n=pts.length;
+  const strip = opts.variation? 84 : 0, W=640, H=214+strip, top=26, bot=26+strip, n=pts.length;
   const vals = pts.map(p=>p.value);
   const simVals = pts.every(p=>typeof p.sim==='number') && pts.some(p=>p.sim!==p.value)? pts.map(p=>p.sim) : null;
   const allVals = simVals? vals.concat(simVals) : vals;
@@ -1566,13 +1572,24 @@ function dashChartSvg(pts){
     simPath = `<path d="${segOf(simVals,split,n-1)}" class="dc-sim"/>`;
     let si = split; for(let i=split;i<n;i++) if(simVals[i]<simVals[si]) si = i;
     const near = mi>split && Math.abs(X(si)-X(mi))<120;
-    marks += `<circle cx="${f(X(si))}" cy="${f(Y(simVals[si]))}" r="6" class="dc-simdot"/>` + txt(X(si), Y(simVals[si])+(near? 40 : 22), `com a compra · ${fmtCurrency(simVals[si])} (${fmtDM(pts[si].date)})`, 'dc-sim-t');
-    simAria = `, com a compra o menor saldo seria ${fmtCurrency(simVals[si])} em ${fmtDM(pts[si].date)}`;
+    marks += `<circle cx="${f(X(si))}" cy="${f(Y(simVals[si]))}" r="6" class="dc-simdot"/>` + txt(X(si), Y(simVals[si])+(near? 40 : 22), `com a simulação · ${fmtCurrency(simVals[si])} (${fmtDM(pts[si].date)})`, 'dc-sim-t');
+    simAria = `, com a simulação o menor saldo seria ${fmtCurrency(simVals[si])} em ${fmtDM(pts[si].date)}`;
   }
   const zero = lo<0? `<path d="M0 ${f(Y(0))}H${W}" class="dc-zero"/><text x="4" y="${f(Y(0)-5)}" class="dc-neg-t">R$ 0</text>` : '';
   const grid = [0.25,0.5,0.75].map(g=>`<path d="M0 ${f(top+(H-top-bot)*g)}H${W}"/>`).join('');
   const ys = pts.map(p=>Y(p.value).toFixed(1)).join(',');
   const last = pts[n-1];
+  // faixa de variação por dia: quanto o saldo sobe (verde) ou desce (vermelho) em cada dia
+  let stripSvg = '';
+  if(opts.variation){
+    const sTop = H-bot+16, sBot = H-26, mid = (sTop+sBot)/2, amp = (sBot-sTop)/2;
+    const deltas = vals.map((v,i)=> i? rnd2(v-vals[i-1]) : 0), maxAbs = Math.max(1,...deltas.map(Math.abs));
+    const bw = Math.max(3, Math.min(18, W/(n-1)*0.62));
+    stripSvg = `<g class="dc-strip"><path d="M0 ${f(mid)}H${W}" class="dc-base"/><text x="2" y="${f(sTop-4)}" class="dc-strip-t">Variação por dia (verde sobe, vermelho desce)</text>`
+      + deltas.map((d,i)=>{ if(!d) return ''; const h = Math.max(2,Math.abs(d)/maxAbs*amp), x = Math.min(W-bw, Math.max(0, X(i)-bw/2)); return `<rect x="${f(x)}" y="${f(d>0? mid-h : mid)}" width="${f(bw)}" height="${f(h)}" class="${d>0? 'dc-up' : 'dc-down'}${pts[i].proj? ' dc-bar-fut' : ''}"/>`; }).join('')+'</g>';
+  }
+  const selIdx = opts.selected? pts.findIndex(p=>p.date===opts.selected) : -1;
+  const selMark = selIdx>=0? `<path d="M${f(X(selIdx))} ${top-12}V${H-26}" class="dc-sel"/>` : '';
   const aria = `Saldo ${pts[split].date===today? 'hoje '+fmtCurrency(vals[split])+', ' : ''}${mi>split? 'menor saldo '+fmtCurrency(vals[mi])+' em '+fmtDM(pts[mi].date)+', ' : ''}termina em ${fmtCurrency(last.value)} em ${fmtDM(last.date)}${simAria}`;
   return `<svg class="dc-svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" tabindex="0" aria-label="${escapeHtml(aria)}" data-w="${W}" data-h="${H}" data-ys="${ys}" style="display:block;font-size:12px">
     <g class="dc-grid">${grid}</g>${zero}
@@ -1580,14 +1597,24 @@ function dashChartSvg(pts){
     ${past? `<path d="${past}" class="dc-past"/>` : ''}
     ${fut? `<path d="${fut}" class="dc-fut"/>` : ''}
     ${simPath}
-    <g class="dc-text">${marks}<text x="2" y="${H-8}">${fmtDM(pts[0].date)}</text><text x="${W-2}" y="${H-8}" text-anchor="end">${fmtDM(last.date)}</text></g><line class="dc-guide" x1="0" x2="0" y1="${top-12}" y2="${H-bot}" visibility="hidden"/><circle class="dc-hover" r="6" cx="0" cy="0" visibility="hidden"/></svg>`;
+    ${selMark}${stripSvg}
+    <g class="dc-text">${marks}<text x="2" y="${H-8}">${fmtDM(pts[0].date)}</text><text x="${W-2}" y="${H-8}" text-anchor="end">${fmtDM(last.date)}</text></g><line class="dc-guide" x1="0" x2="0" y1="${top-12}" y2="${H-26}" visibility="hidden"/><circle class="dc-hover" r="6" cx="0" cy="0" visibility="hidden"/></svg>`;
 }
-let dashSim = null;   // simulação "e se eu comprar isso?": só na tela, nada é lançado
+let dashSims = [];   // simulações ativas ("e se eu comprar isso?" / "e se eu receber isso?"): só na tela, nada é lançado
+function simMonthDate(date, i){
+  const key = addMonthsToKey(date.slice(0,7), i), day = Math.min(parseInt(date.slice(8,10),10), daysInMonth(key));
+  return key+'-'+pad(day);
+}
 function simEvents(sim){
-  // as saídas que a compra causaria: à vista = 1 saída na data; parcelado = 1 por fatura, no vencimento (mesmas regras dos lançamentos reais)
+  // saídas (valor positivo) e entradas (valor negativo) que a simulação causaria
   const today = todayISO(), v = rnd2(Number(sim.value)||0);
   if(!(v>0)) return [];
   const date = (sim.date && sim.date>=today)? sim.date : today;
+  if(sim.kind==='renda'){
+    const n = Math.max(1, Math.min(24, parseInt(sim.repeat,10)||1)), out = [];
+    for(let i=0;i<n;i++) out.push({date:simMonthDate(date,i), value:-v});
+    return out;
+  }
   if(sim.mode!=='parcelado') return [{date, value:v}];
   const card = state.cards.find(c=>c.id===sim.cardId);
   if(!card) return [];
@@ -1596,6 +1623,14 @@ function simEvents(sim){
   const each = Math.floor(v/n*100)/100, out = []; let acc = 0;
   for(let i=0;i<n;i++){ const val = i===n-1? rnd2(v-acc) : each; acc = rnd2(acc+val); out.push({date:invoiceDueDate(card, addMonthsToKey(first,i)), value:val}); }
   return out;
+}
+function simAllEvents(sims){ return sims.flatMap(simEvents).sort((a,b)=>a.date.localeCompare(b.date)); }
+function simApply(pts){
+  // anexa a linha simulada (p.sim) aos pontos do gráfico e devolve as saídas/entradas simuladas
+  const ev = simAllEvents(dashSims);
+  if(!ev.length || pts.length<2) return [];
+  const sv = simSeries(pts, ev); pts.forEach((p,i)=>{ p.sim = sv[i]; });
+  return ev;
 }
 function simSeries(pts, events){
   // saldo com a compra: o que sai hoje pesa a partir de amanhã (mesma regra das contas que vencem hoje)
@@ -1606,48 +1641,89 @@ function simSummary(per, m, pts, events){
   const today = todayISO();
   const fut = pts.filter(p=>p.date>=today && typeof p.sim==='number');
   const minOf = (key)=>fut.reduce((a,p)=> (a===null || p[key]<a.value)? {value:p[key], date:p.date} : a, null);
-  const inPeriod = rnd2(events.filter(e=>e.date<=per.to).reduce((a,e)=>a+e.value,0));
-  const beyond = events.filter(e=>e.date>per.to);
+  const outs = events.filter(e=>e.value>0), ins = events.filter(e=>e.value<0);
+  const sum = (a)=>rnd2(a.reduce((x,e)=>x+e.value,0));
+  const inPeriod = sum(outs.filter(e=>e.date<=per.to)), incomeInPeriod = rnd2(-sum(ins.filter(e=>e.date<=per.to)));
+  const beyond = outs.filter(e=>e.date>per.to);
   const neg = fut.find(p=>p.sim<0 && p.value>=0);
+  const livreAfter = rnd2(m.livre-inPeriod);   // prudência: renda que ainda não chegou não aumenta o "posso gastar"
   return {minBefore:minOf('value'), minAfter:minOf('sim'), endBefore:pts[pts.length-1].value, endAfter:pts[pts.length-1].sim,
-          livreBefore:m.livre, livreAfter:rnd2(m.livre-inPeriod), inPeriod, beyondCount:beyond.length, beyondEach:beyond.length? beyond[0].value : 0,
-          beyondTotal:rnd2(beyond.reduce((a,e)=>a+e.value,0)), total:rnd2(events.reduce((a,e)=>a+e.value,0)), negDate:neg? neg.date : null};
+          livreBefore:m.livre, livreAfter, livreIfIncome: incomeInPeriod>0? rnd2(livreAfter+incomeInPeriod) : null, inPeriod, incomeInPeriod,
+          beyondCount:beyond.length, beyondEach:beyond.length? beyond[0].value : 0, beyondTotal:sum(beyond), total:sum(outs), totalIn:rnd2(-sum(ins)), negDate:neg? neg.date : null};
 }
-function dashSimHtml(per, sim, sum, events){
-  const un = hasCycles()? 'ciclo' : 'mês', unPl = hasCycles()? 'ciclos' : 'meses', card = state.cards.find(c=>c.id===sim.cardId);
-  const how = sim.mode==='parcelado' && card? `em ${events.length}x de ${fmtCurrency(events[0].value)} no ${escapeHtml(card.name)}` : `à vista${events[0] && events[0].date>todayISO()? ' em '+fmtDM(events[0].date) : ''}`;
+function variationStats(pts){
+  if(pts.length<2) return null;
+  let up = 0, down = 0, best = null, worst = null;
+  for(let i=1;i<pts.length;i++){
+    const d = rnd2(pts[i].value-pts[i-1].value);
+    if(d>0){ up += d; if(!best || d>best.delta) best = {date:pts[i].date, delta:d}; }
+    else if(d<0){ down += d; if(!worst || d<worst.delta) worst = {date:pts[i].date, delta:d}; }
+  }
+  return {up:rnd2(up), down:rnd2(down), net:rnd2(pts[pts.length-1].value-pts[0].value), best, worst};
+}
+function dashSimHtml(per, sims, sum, events){
+  const un = hasCycles()? 'ciclo' : 'mês', unPl = hasCycles()? 'ciclos' : 'meses';
+  const chip = (sm)=>{
+    let how;
+    if(sm.kind==='renda'){ const ev = simEvents(sm); how = `<b class="pos">+${fmtCurrency(sm.value)}</b> ${ev[0]? 'em '+fmtDM(ev[0].date) : ''}${ev.length>1? ` · ${ev.length}x, uma por mês` : ''}`; }
+    else {
+      const ev = simEvents(sm), card = state.cards.find(c=>c.id===sm.cardId);
+      how = sm.mode==='parcelado' && card && ev.length? `<b class="neg">${fmtCurrency(sm.value)}</b> em ${ev.length}x de ${fmtCurrency(ev[0].value)} no ${escapeHtml(card.name)}` : `<b class="neg">${fmtCurrency(sm.value)}</b> à vista${ev[0] && ev[0].date>todayISO()? ' em '+fmtDM(ev[0].date) : ''}`;
+    }
+    return `<span class="sim-chip">${escapeHtml(sm.description)} · ${how}<button class="sim-x" data-sim-del="${sm.id}" title="Remover esta simulação" aria-label="Remover ${escapeHtml(sm.description)}">×</button></span>`;
+  };
   const row = (label, before, after, extra)=>`<div><div class="lab">${label}</div><div class="dash-sim-v"><span class="num">${fmtCurrency(before)}</span> → <b class="num ${signClass(after)}">${fmtCurrency(after)}</b>${extra? ` <span class="dash-sim-d">${extra}</span>` : ''}</div></div>`;
   return `<div class="dash-sim">
-    <div class="dash-sim-head"><div><b>Simulação:</b> ${escapeHtml(sim.description)} · ${fmtCurrency(sum.total)} ${how}</div>
-      <div class="dash-sim-actions"><button class="btn small" id="sim-edit">Editar</button><button class="btn small" id="sim-clear">Limpar</button></div></div>
+    <div class="dash-sim-head"><div><b>Simulação:</b> <span class="sim-chips">${sims.map(chip).join('')}</span></div>
+      <div class="dash-sim-actions"><button class="btn small" id="sim-add-compra">+ Compra</button><button class="btn small" id="sim-add-renda">+ Renda</button><button class="btn small" id="sim-clear">Limpar tudo</button></div></div>
     <div class="dash-sim-grid">
       ${row('Menor saldo do período', sum.minBefore.value, sum.minAfter.value, sum.minAfter? '('+fmtDM(sum.minAfter.date)+')' : '')}
       ${row('Saldo no fim do período', sum.endBefore, sum.endAfter)}
       ${row(`Posso gastar até ${fmtDM(per.to)}`, sum.livreBefore, sum.livreAfter)}
     </div>
-    ${sum.negDate? `<div class="dash-note neg" style="margin-top:12px">Com essa compra o saldo ficaria <b>negativo a partir de ${fmtDM(sum.negDate)}</b>.</div>` : ''}
+    ${sum.livreIfIncome!==null? `<div class="dash-note">Se a renda simulada chegar até ${fmtDM(per.to)}, você poderá gastar <b class="${signClass(sum.livreIfIncome)}">${fmtCurrency(sum.livreIfIncome)}</b> (o "posso gastar" acima só conta o que já está na conta).</div>` : ''}
+    ${sum.negDate? `<div class="dash-note neg" style="margin-top:12px">Com essa simulação o saldo ficaria <b>negativo a partir de ${fmtDM(sum.negDate)}</b>.</div>` : ''}
     ${sum.beyondCount? `<div class="dash-note">As outras ${sum.beyondCount} parcela${sum.beyondCount===1? '' : 's'} (${fmtCurrency(sum.beyondTotal)}) pesam nos próximos ${unPl}: cerca de ${fmtCurrency(sum.beyondEach)} por ${un}.</div>` : ''}
     <div class="dash-note">Nada foi lançado: é só uma simulação. Ela some ao recarregar a página.</div>
   </div>`;
 }
-function openSimModal(){
-  const cur = dashSim || {description:'', value:'', mode:'avista', count:10, cardId:(state.cards[0]||{}).id||'', date:todayISO()};
+function wireSimButtons(){
+  const root = document.getElementById('view-'+currentView) || document;
+  const on = (sel,fn)=>root.querySelectorAll(sel).forEach(b=>b.onclick=fn);
+  on('#btn-sim, #sim-add-compra', ()=>openSimModal('compra'));
+  on('#btn-sim-renda, #sim-add-renda', ()=>openSimModal('renda'));
+  on('#sim-clear', ()=>{ dashSims = []; renderView(currentView); });
+  root.querySelectorAll('[data-sim-del]').forEach(b=>b.onclick=()=>{ dashSims = dashSims.filter(x=>x.id!==b.dataset.simDel); renderView(currentView); });
+}
+function openSimModal(kind){
+  kind = kind==='renda'? 'renda' : 'compra';
+  const today = todayISO();
+  const fields = kind==='renda' ? [
+    {name:'note', type:'note', html:'Veja como uma renda extra (bônus, venda, freela…) mudaria o seu saldo. Nada é lançado.'},
+    {name:'description', label:'O que é (opcional)', type:'text'},
+    {row:[{name:'value', label:'Valor', type:'currency'}, {name:'date', label:'Data em que recebe', type:'date'}]},
+    {name:'repeat', label:'Repetir por quantos meses (1 = só uma vez)', type:'number'}
+  ] : [
+    {name:'note', type:'note', html:'Veja como uma compra mudaria o seu saldo e o "posso gastar". Nada é lançado.'},
+    {name:'description', label:'O que é (opcional)', type:'text'},
+    {row:[{name:'value', label:'Valor total', type:'currency'}, {name:'date', label:'Data da compra', type:'date'}]},
+    {name:'mode', label:'Como vai pagar', type:'select', options:[{value:'avista',label:'À vista (sai da conta)'},{value:'parcelado',label:'Parcelado no cartão'}]},
+    {row:[{name:'cardId', label:'Cartão (se parcelado)', type:'select', options: state.cards.length? state.cards.map(c=>({value:c.id,label:c.name})) : [{value:'',label:'Nenhum cartão cadastrado'}]}, {name:'count', label:'Parcelas', type:'number'}]}
+  ];
   openFormModal({
-    title:'Simular uma compra',
-    initial:{...cur, value:cur.value||''},
-    fields:[
-      {name:'note', type:'note', html:'Veja como uma compra mudaria o seu saldo e o "posso gastar". Nada é lançado.'},
-      {name:'description', label:'O que é (opcional)', type:'text'},
-      {row:[{name:'value', label:'Valor total', type:'currency'}, {name:'date', label:'Data da compra', type:'date'}]},
-      {name:'mode', label:'Como vai pagar', type:'select', options:[{value:'avista',label:'À vista (sai da conta)'},{value:'parcelado',label:'Parcelado no cartão'}]},
-      {row:[{name:'cardId', label:'Cartão (se parcelado)', type:'select', options: state.cards.length? state.cards.map(c=>({value:c.id,label:c.name})) : [{value:'',label:'Nenhum cartão cadastrado'}]}, {name:'count', label:'Parcelas', type:'number'}]}
-    ],
+    title: kind==='renda'? 'Simular uma renda' : 'Simular uma compra',
+    initial: {description:'', value:'', date:today, mode:'avista', count:10, repeat:1, cardId:(state.cards[0]||{}).id||''},
+    fields,
     submitLabel:'Simular',
     onSubmit(v){
-      if(!(v.value>0)){ showToast('Informe o valor da compra para simular.','error'); return; }
-      if(v.mode==='parcelado' && !state.cards.some(c=>c.id===v.cardId)){ showToast('Cadastre um cartão para simular uma compra parcelada.','error'); return; }
-      dashSim = {description:(v.description||'').trim() || 'Compra simulada', value:v.value, mode:v.mode, count:Math.max(1,Math.min(60,Math.round(v.count)||1)), cardId:v.cardId, date:v.date||todayISO()};
-      RENDERERS.dashboard();
+      if(!(v.value>0)){ showToast(kind==='renda'? 'Informe o valor da renda para simular.' : 'Informe o valor da compra para simular.','error'); return; }
+      if(kind==='compra' && v.mode==='parcelado' && !state.cards.some(c=>c.id===v.cardId)){ showToast('Cadastre um cartão para simular uma compra parcelada.','error'); return; }
+      if(dashSims.length>=6){ showToast('Já há 6 simulações. Remova alguma para adicionar outra.','error'); return; }
+      const item = kind==='renda'
+        ? {id:uid(), kind, description:(v.description||'').trim() || 'Renda simulada', value:v.value, date:v.date||today, repeat:Math.max(1,Math.min(24,Math.round(v.repeat)||1))}
+        : {id:uid(), kind, description:(v.description||'').trim() || 'Compra simulada', value:v.value, mode:v.mode, count:Math.max(1,Math.min(60,Math.round(v.count)||1)), cardId:v.cardId, date:v.date||today};
+      dashSims.push(item);
+      renderView(currentView);
     }
   });
 }
@@ -1960,10 +2036,8 @@ RENDERERS.dashboard = function(){
   const pat = dashPatrimonio(s.plannedReceitas);
   const pts = dashSeries(per);
   let simPanel = '';
-  if(dashSim){
-    const ev = simEvents(dashSim);
-    if(ev.length && pts.length>1){ const sv = simSeries(pts, ev); pts.forEach((p,i)=>{ p.sim = sv[i]; }); simPanel = dashSimHtml(per, dashSim, simSummary(per, m, pts, ev), ev); }
-  }
+  const simEv = simApply(pts);
+  if(simEv.length) simPanel = dashSimHtml(per, dashSims, simSummary(per, m, pts, simEv), simEv);
   const alerts = computeAlerts().filter(a=>a.sev!=='green' && a.sev!=='grey');
   const pct = (done,plan)=>plan>0? Math.min(100, done/plan*100).toFixed(0) : 0;
   const accNames = state.accounts.filter(a=>a.status!=='inativa').map(a=>a.name);
@@ -2007,7 +2081,7 @@ RENDERERS.dashboard = function(){
 
     <div class="dash-grid dash-2">
       <div class="card dash-chart">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div class="stat-label">Como o saldo deve andar até ${fmtDM(per.to)}</div><button class="btn small" id="btn-sim">${dashSim? 'Editar simulação' : 'Simular uma compra'}</button></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div class="stat-label">Como o saldo deve andar até ${fmtDM(per.to)}</div><div class="sim-btns"><button class="btn small" id="btn-sim">Simular compra</button><button class="btn small" id="btn-sim-renda">Simular renda</button></div></div>
         <div class="dc-wrap">${dashChartSvg(pts)}<div class="dc-tip" hidden></div></div>
         <div class="dash-note">Passe o mouse (ou toque) no gráfico para ver cada dia. Linha cheia: o que já aconteceu. Tracejada: previsão com as contas e recebimentos já lançados.</div>
         ${simPanel}
@@ -2048,10 +2122,7 @@ RENDERERS.dashboard = function(){
   $$('#view-dashboard .dash-chip').forEach(b=>b.onclick=()=>{ dashMode = b.dataset.dmode; RENDERERS.dashboard(); });
   wireDashboardHeader();
   const dcw = $('#view-dashboard .dc-wrap'); if(dcw) wireDashChart(dcw, pts);
-  $('#btn-sim').onclick = openSimModal;
-  const se = $('#sim-edit'), sc = $('#sim-clear');
-  if(se) se.onclick = openSimModal;
-  if(sc) sc.onclick = ()=>{ dashSim = null; RENDERERS.dashboard(); };
+  wireSimButtons();
 };
 function renderUpcomingList(items, startingBalance){
   if(!items.length) return `<div class="empty-state">${icon('calendar',28)}<strong>Nada por vir</strong><span>Nenhum lançamento pendente nesse período.</span></div>`;
@@ -2430,6 +2501,11 @@ function renderPlanDia(){
   const saldo = balanceAsOfDate(planDay);
   const isToday = planDay===todayISO();
   const isPast = planDay<todayISO();
+  const cyc = cycleFor(planDay, state.settings.primeiroDiaMes);
+  const chartPer = {from:cyc.from, to:cyc.to, mode:'ciclo', label:cycleLabel(cyc)};
+  const chartPts = dashSeries(chartPer), chartSim = simApply(chartPts), vs = variationStats(chartPts);
+  const vtxt = vs? `Neste período o saldo ${vs.net>=0? 'sobe' : 'cai'} <b class="${signClass(vs.net)}">${fmtCurrency(Math.abs(vs.net))}</b>: as altas somam <b class="pos">+${fmtCurrency(vs.up)}</b> e as quedas <b class="neg">−${fmtCurrency(Math.abs(vs.down))}</b>.`
+      + (vs.best? ` Maior alta: ${fmtDM(vs.best.date)} (<b class="pos">+${fmtCurrency(vs.best.delta)}</b>).` : '') + (vs.worst? ` Maior queda: ${fmtDM(vs.worst.date)} (<b class="neg">−${fmtCurrency(Math.abs(vs.worst.delta))}</b>).` : '') : '';
 
   $('#ob-body').innerHTML = `
     <div class="view-head">
@@ -2443,7 +2519,8 @@ function renderPlanDia(){
         ${!isToday?`<button class="btn small" id="plan-today">Hoje</button>`:''}
       </div>
     </div>
-    <div class="grid grid-4">
+    <div class="pd-layout"><div class="pd-col">
+    <div class="grid grid-4 pd-cards">
       <div class="card"><div class="stat-label">Receitas do dia</div><div class="stat-value pos num">${fmtCurrency(receitasDia)}</div></div>
       <div class="card"><div class="stat-label">Despesas do dia</div><div class="stat-value neg num">${fmtCurrency(despesasDia)}</div></div>
       <div class="card"><div class="stat-label">Saldo do dia</div><div class="stat-value ${receitasDia-despesasDia>=0?'pos':'neg'} num">${fmtCurrency(receitasDia-despesasDia)}</div></div>
@@ -2465,21 +2542,33 @@ function renderPlanDia(){
       </tr>`).join('') : emptyRow(6,'calendar','Nada nesse dia','Nenhum lançamento registrado para essa data.')}</tbody>
     </table></div>
 
-    <div class="section-title"><h2>Próximos vencimentos</h2>
-      <div class="toolbar" style="margin:0">
-        <button class="subtab ${upcomingWindow===7?'active':''}" data-window="7" style="margin-right:10px">7 dias</button>
-        <button class="subtab ${upcomingWindow===30?'active':''}" data-window="30">30 dias</button>
-      </div>
     </div>
-    <div class="card clickable" data-goto="contas" style="margin-bottom:1px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <div class="pd-col">
+      <div class="card clickable" data-goto="contas" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div>
+          <div class="stat-label">Saldo total em contas</div>
+          <div class="stat-value ${signClass(totalAvailable())} num">${fmtCurrency(totalAvailable())}</div>
+          <div class="stat-foot">${state.accounts.length} conta(s) · marcar um lançamento como pago ajusta o saldo automaticamente</div>
+        </div>
+        <span class="btn small">${icon('creditcard',13)} Ver contas</span>
+      </div>
+      <div class="card pd-chart">
+        <div class="stat-label">Variação do saldo · ${escapeHtml(chartPer.label)}</div>
+        <div class="dash-note" style="margin-top:6px">${vtxt || 'Ainda não há dados suficientes neste período.'}</div>
+        <div class="dc-wrap">${dashChartSvg(chartPts,{variation:true, selected:planDay})}<div class="dc-tip" hidden></div></div>
+        <div class="dash-note">Passe o mouse para ver cada dia e clique para ir até ele. Em cima, o saldo; embaixo, quanto ele sobe (verde) ou desce (vermelho) em cada dia.</div>
+        ${chartSim.length? `<div class="dash-note" style="color:var(--warn)">Simulação ativa (${dashSims.length}): a linha pontilhada mostra o saldo com ela. Gerencie no Dashboard.</div>` : ''}
+      </div>
       <div>
-        <div class="stat-label">Saldo total em contas</div>
-        <div class="stat-value ${signClass(totalAvailable())} num">${fmtCurrency(totalAvailable())}</div>
-        <div class="stat-foot">${state.accounts.length} conta(s) · marcar um lançamento como pago ajusta o saldo automaticamente</div>
+        <div class="section-title"><h2>Próximos vencimentos</h2>
+          <div class="toolbar" style="margin:0">
+            <button class="subtab ${upcomingWindow===7?'active':''}" data-window="7" style="margin-right:10px">7 dias</button>
+            <button class="subtab ${upcomingWindow===30?'active':''}" data-window="30">30 dias</button>
+          </div>
+        </div>
+        <div class="table-wrap">${renderUpcomingList(upcomingItems(upcomingWindow), totalAvailable())}</div>
       </div>
-      <span class="btn small">${icon('creditcard',13)} Ver contas</span>
-    </div>
-    <div class="table-wrap">${renderUpcomingList(upcomingItems(upcomingWindow), totalAvailable())}</div>
+    </div></div>
   `;
   $('#plan-prev').onclick=()=>{planDay=addDaysToISO(planDay,-1);RENDERERS.planejamento();};
   $('#plan-next').onclick=()=>{planDay=addDaysToISO(planDay,1);RENDERERS.planejamento();};
@@ -2499,6 +2588,7 @@ function renderPlanDia(){
   });
   $$('#view-planejamento [data-window]').forEach(b=>b.onclick=()=>{ upcomingWindow=parseInt(b.dataset.window); RENDERERS.planejamento(); });
   $$('#view-planejamento [data-mark-paid]').forEach(b=>b.onclick=()=>markTransactionPaid(b.dataset.markPaid));
+  const pw = $('#ob-body .pd-chart .dc-wrap'); if(pw) wireDashChart(pw, chartPts, {onPick:(d)=>{ planDay = d; RENDERERS.planejamento(); }});
   $$('#view-planejamento [data-goto]').forEach(c=>c.onclick=()=>switchView(c.dataset.goto));
 }
 RENDERERS.planejamento = function(){

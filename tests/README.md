@@ -20,6 +20,7 @@ npm test
 - **simulator.test.js** testa o simulador "e se eu comprar isso?": saídas à vista e parceladas (regras de fatura), saldo com a compra, resumo antes/depois, desenho e dica do gráfico.
 - **allowance.test.js** testa o teto diário (quanto pode gastar por dia), inclusive a prova de que o valor previsto para amanhã é o que aparece amanhã.
 - **flow.test.js** testa o fluxo do dinheiro: agrupamentos, totais, geometria do diagrama e as listas detalhadas.
+- **planner.test.js** testa a renda simulada, várias simulações juntas, a faixa de variação do gráfico e o clique que leva ao dia.
 - **css-theme.test.js** confere o CSS e o `index.html`: variáveis definidas, nada do neon antigo,
   contraste de cores nos temas escuro e claro e o script que escolhe o tema antes de a página aparecer.
 
