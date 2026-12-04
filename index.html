@@ -13,7 +13,7 @@
 <link rel="icon" type="image/png" href="/favicon-32.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@700&display=swap" rel="stylesheet">
 <script>(function(){try{var t=localStorage.getItem("kivo-theme");if(t!=="light"&&t!=="dark"){t=(window.matchMedia&&window.matchMedia("(prefers-color-scheme: light)").matches)?"light":"dark";}document.documentElement.setAttribute("data-theme",t);var m=document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');if(m)m.setAttribute("content",t==="light"?"default":"black-translucent");}catch(e){document.documentElement.setAttribute("data-theme","dark");}})();</script>
 <link rel="stylesheet" href="/src/style.css">
 </head>
@@ -22,7 +22,7 @@
 
 <div id="auth-screen" class="auth-screen" style="display:none">
   <div class="auth-card">
-    <div class="brand-row" style="padding:0 0 24px 0"><img src="/logo-wordmark.png" alt="Kivo" class="logo-wordmark"></div>
+    <div class="brand-row" style="padding:0 0 24px 0"><span class="wordmark auth-wordmark" role="img" aria-label="Kivo">KIVO</span></div>
     <h2 id="auth-title" style="margin-bottom:6px">Entrar</h2>
     <p class="view-sub" style="margin-bottom:20px">Acesse seu controle financeiro pessoal.</p>
     <form id="auth-form">
@@ -41,7 +41,7 @@
 <div class="app" id="app-root" style="display:none">
   <header class="topbar">
     <div class="topbar-top">
-      <div class="topbar-brand"><img src="/logo-wordmark.png" alt="Kivo" class="logo-wordmark topbar-logo"></div>
+      <div class="topbar-brand"><span class="wordmark topbar-wordmark" role="img" aria-label="Kivo">KIVO</span></div>
       <div class="topbar-right">
         <button class="btn primary" id="btn-quick-add" data-icon="plus"><span class="label">Novo</span></button>
         <span id="sidebar-user" class="topbar-user"></span>

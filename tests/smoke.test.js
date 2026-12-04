@@ -75,6 +75,7 @@ async function runVariant(variant,bundleText){
   w.URL.createObjectURL=()=>'blob:x'; w.confirm=()=>true; w.__STATE=buildState(variant);
   w.eval(bundleText); await wait(400);
   if(doc.getElementById('app-root').style.display!=='flex') errors.add('o app não abriu depois do login');
+  info.logo = doc.querySelectorAll('.wordmark').length===2 && doc.querySelector('.topbar-wordmark').textContent==='KIVO' && doc.querySelector('.auth-wordmark').textContent==='KIVO' && !doc.querySelector('img[src*="logo"]');
   const closeModal=()=>{ const c=doc.getElementById('m-cancel'); if(c) c.click(); const mr=doc.getElementById('modal-root'); if(mr) mr.innerHTML=''; };
   const visit=(v)=>{ const n=doc.querySelector(`.nav-item[data-view="${v}"]`); if(n) n.click(); };
   const checkView=(v,label)=>{ const el=doc.getElementById('view-'+v); const txt=(el?el.textContent:'').replace(/\s+/g,' ');
@@ -109,7 +110,8 @@ async function runVariant(variant,bundleText){
   await clickTab('comparativo'); rel.compSelects=doc.querySelectorAll('#report-body select').length; rel.compOpcoes=(doc.querySelector('#comp-cycle-a')||{options:[]}).options.length;
   if(doc.querySelector('#comp-cycle-b')){ const sel=doc.querySelector('#comp-cycle-b'); sel.value='-2'; sel.dispatchEvent(new w.Event('change')); await wait(15); rel.compTrocou=doc.querySelector('#comp-cycle-b').value==='-2'; }
   await clickTab('graficos'); rel.graf=([...doc.querySelectorAll('#report-body h2')].map(h=>h.textContent).find(t=>/^Saldo/.test(t))||'');
-  await clickTab('simulador'); const run=doc.getElementById('sim-run'); if(run){ run.click(); await wait(15); rel.sim=(doc.querySelector('#sim-result thead th')||{}).textContent; rel.simLinhas=doc.querySelectorAll('#sim-result tbody tr').length; }
+  await clickTab('simulador'); rel.simAuto=doc.querySelectorAll('#sim-result tbody tr').length; rel.simCols=doc.querySelectorAll('#sim-result thead th').length; rel.simLargo=!!doc.querySelector('#report-body .sim-card') && !/max-width/.test(doc.querySelector('#report-body .sim-card').getAttribute('style')||'');
+  const run=doc.getElementById('sim-run'); if(run){ run.click(); await wait(15); rel.sim=(doc.querySelector('#sim-result thead th')||{}).textContent; rel.simLinhas=doc.querySelectorAll('#sim-result tbody tr').length; }
   await clickTab('resumo');
   info.rel2=rel;
   // ---- Orçamento por categoria ----
@@ -222,7 +224,7 @@ async function main(){
     const r=await runVariant(v,code); rodados++; const ciclo=esperado[v].ciclo; const modo=ciclo? 'ciclo' : 'mes';
     const coerente=r.info.lanc===modo && r.info.rel===modo && r.info.dash===modo && r.info.lancCicloBtn===ciclo;
     const q=r.info.rel2, unidade=ciclo? 'ciclo' : 'mês';
-    const relOk = q.projLinhas===12 && q.compSelects===2 && q.compOpcoes===31 && q.compTrocou===true && q.simLinhas===12 &&
+    const relOk = q.projLinhas===12 && q.compSelects===2 && q.compOpcoes===31 && q.compTrocou===true && q.simLinhas===12 && q.simAuto===12 && q.simCols===7 && q.simLargo &&
       (ciclo? (/Projeção 12 ciclos/.test(q.abas) && /Comparativo de ciclos/.test(q.abas) && q.projCab==='Ciclo' && /^\d\d\/\d\d a \d\d\/\d\d\/\d\d$/.test(q.projPrimeira) && q.sim==='Ciclo' && /ciclo/.test(q.graf))
             : (/Projeção 12 meses/.test(q.abas) && /Comparativo mensal/.test(q.abas) && q.projCab==='Mês' && /\d{4}$/.test(q.projPrimeira) && q.sim==='Mês' && /mensal/.test(q.graf)));
     if(!relOk) console.log('    Relatórios inesperado:', JSON.stringify(q));
@@ -243,7 +245,8 @@ async function main(){
       && x.largo && x.duasColunas && x.vencDireita && x.larguraDash && (x.semGrafico || (x.faixa && x.tipPlan && x.cliqueDia))
       && (v==='vazio' ? true : (x.grupos>=1 && x.tip===true && /Dia a dia|Contas recorrentes/.test(x.porTipo)));
     if(!obOk) console.log('    Orçamento (abas) inesperado:', JSON.stringify(x));
-    const ok=r.errors.length===0 && r.problems.length===0 && r.temaTrocou && coerente && relOk && orcOk && fatOk && simOk && obOk;
+    if(!r.info.logo) console.log('    Logo inesperada (deveria ser só texto KIVO, sem imagem)');
+    const ok=r.errors.length===0 && r.problems.length===0 && r.temaTrocou && coerente && relOk && orcOk && fatOk && simOk && obOk && r.info.logo;
     console.log(`${ok?'PASSOU ':'FALHOU '} cenário "${v}": ${r.clicks} cliques nos 2 temas · abre em: Lançamentos=${r.info.lanc}, Relatórios=${r.info.rel}, Dashboard=${r.info.dash}`);
     r.errors.slice(0,10).forEach(e=>console.log('    erro:',e)); r.problems.slice(0,10).forEach(e=>console.log('    problema:',e));
     if(!coerente) console.log(`    período padrão inconsistente (esperado "${modo}" em todas as telas)`);

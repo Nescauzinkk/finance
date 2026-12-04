@@ -210,8 +210,6 @@ select{appearance:none;-webkit-appearance:none;background-image:url("data:image/
 /* ===== AUTH ===== */
 .auth-screen{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;z-index:500;
   background:linear-gradient(var(--surface),var(--surface)),url('/login-bg.jpg') center/cover no-repeat, var(--bg);}
-.logo-wordmark{height:38px;width:auto;display:block;}
-.logo-wordmark.topbar-logo{height:24px;}
 .auth-card{width:100%;max-width:370px;background:var(--surface);backdrop-filter:none;-webkit-backdrop-filter:none;border:1px solid rgb(var(--ink-rgb) / .08);border-radius:var(--r-lg);padding:28px 26px;box-shadow:0 30px 80px rgb(var(--shadow-rgb) / .5);}
 .auth-error{background:rgb(var(--neg-rgb) / .08);border:1px solid var(--red-dim);color:var(--red);font-size:12px;padding:9px 12px;border-radius:var(--r);margin-bottom:14px;}
 .auth-switch{margin-top:18px;text-align:center;font-size:12.5px;color:var(--ink-soft);}
@@ -342,7 +340,6 @@ body::after{
   border-bottom:1px solid var(--glass-border);
   box-shadow:0 6px 30px rgb(var(--shadow-rgb) / .35),0 1px 0 rgb(var(--accent-rgb) / .16);
 }
-.logo-wordmark.topbar-logo{filter:none;}
 .nav-item{transition:color .2s,background .25s,text-shadow .2s,border-color .2s,box-shadow .25s;}
 .nav-item:hover{
   color:var(--ink);
@@ -704,9 +701,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
 .dc-dot{fill:var(--ink);} .dc-min{fill:var(--neg);}
 .dc-zero{stroke:var(--neg);stroke-dasharray:3 4;fill:none;}
 .dc-text{fill:var(--ink-soft);} .dc-neg-t{fill:var(--neg);} .dc-pos-t{fill:var(--pos);}
-/* logo no tema claro e botão de tema */
-.logo-wordmark,.logo-wordmark.topbar-logo{filter:none;}
-:root[data-theme="light"] .logo-wordmark,:root[data-theme="light"] .logo-wordmark.topbar-logo{filter:invert(1) hue-rotate(180deg);}
+/* botão de tema */
 #btn-theme{padding:0 8px;}
 
 /* ---------- Verde para valor positivo, vermelho para negativo ---------- */
@@ -814,3 +809,15 @@ b.pos,b.neg,td.pos,td.neg{font-weight:700;}
 .sim-chip{display:inline-flex;align-items:center;gap:8px;padding:4px 4px 4px 10px;border:1px solid var(--line-strong);background:var(--surface);font-size:13px;}
 .sim-x{border:none;background:transparent;color:var(--ink-soft);cursor:pointer;font-size:16px;line-height:1;padding:2px 6px;}
 .sim-x:hover{color:var(--neg);} .sim-x:focus-visible{outline:2px solid var(--accent-hi);outline-offset:1px;}
+
+/* ---------- Logo em texto ---------- */
+.wordmark{font-family:'Poppins','Plus Jakarta Sans','Sora',sans-serif;font-weight:700;letter-spacing:.03em;line-height:1;color:var(--ink);display:block;user-select:none;}
+.topbar-wordmark{font-size:25px;}
+.auth-wordmark{font-size:46px;}
+
+/* ---------- Simulador dos Relatórios em largura total ---------- */
+.sim-card{width:100%;max-width:none;}
+.sim-lead{font-size:13.5px;color:var(--ink-soft);margin:0 0 16px;}
+.sim-form{display:grid;grid-template-columns:minmax(260px,420px) minmax(260px,420px) auto;gap:16px;align-items:end;}
+.sim-inline{display:grid;grid-template-columns:112px 1fr;gap:8px;}
+@media(max-width:980px){ .sim-form{grid-template-columns:1fr;} .sim-form .btn{justify-self:start;} }

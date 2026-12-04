@@ -3706,26 +3706,45 @@ function renderProjecao(){
     ${notes.length? `<div class="section-title"><h2>Mudanças previstas</h2></div>${notes.map(n=>`<div class="alert-item" style="background:var(--green-bg);color:var(--green)">${icon('checkCircle',16)}<span>${escapeHtml(n)}</span></div>`).join('')}` : ''}`;
 }
 function renderSimulador(){
-  return `<div class="card" style="max-width:520px">
-    <p style="font-size:13.5px;color:var(--ink-soft);margin-top:0">Teste cenários sem alterar seus dados reais.</p>
-    <div class="field-row"><div class="field"><label>Variação de receita</label><div class="currency-input"><span class="prefix">R$</span><input type="text" inputmode="decimal" class="currency-mask" id="sim-receita" value="0,00"></div></div>
-    <div class="field"><label>Variação de despesa</label><div class="currency-input"><span class="prefix">R$</span><input type="text" inputmode="decimal" class="currency-mask" id="sim-despesa" value="0,00"></div></div></div>
-    <button class="btn primary" id="sim-run">Simular</button>
-    <div id="sim-result" style="margin-top:16px"></div>
+  const U = hasCycles(), un = U? 'ciclo' : 'mês';
+  const field = (id,label)=>`<div class="field"><label>${label} (por ${un})</label><div class="sim-inline"><select id="${id}-sinal" aria-label="${label}: aumenta ou diminui"><option value="+">Aumenta</option><option value="-">Diminui</option></select><div class="currency-input"><span class="prefix">R$</span><input type="text" inputmode="decimal" class="currency-mask" id="${id}" value="0,00"></div></div></div>`;
+  return `<div class="card sim-card">
+    <p class="sim-lead">Teste cenários sem alterar seus dados reais. Diga quanto a receita e a despesa de cada ${un} aumentariam ou diminuiriam e veja o efeito nos próximos 12 ${U? 'ciclos' : 'meses'}.</p>
+    <div class="sim-form">${field('sim-receita','Variação de receita')}${field('sim-despesa','Variação de despesa')}<button class="btn primary" id="sim-run">Simular</button></div>
+    <div id="sim-result" style="margin-top:20px"></div>
   </div>`;
+}
+function simulateVariation(dR, dD){
+  // 12 ciclos com a variação aplicada em cada um; receita e despesa nunca ficam negativas
+  const base = projectionCycles(12);
+  let acc = accumulatedBeforeCycle(cycleAt(0));
+  return base.map(p=>{
+    const receitas = rnd2(Math.max(0,p.receitas+dR)), despesas = rnd2(Math.max(0,p.despesas+dD)), saldo = rnd2(receitas-despesas);
+    acc = rnd2(acc+saldo);
+    return {label:p.label, receitas, despesas, saldo, acumulado:acc, acumuladoReal:p.saldoAcumulado, diferenca:rnd2(acc-p.saldoAcumulado)};
+  });
+}
+function simReportHtml(rows, dR, dD){
+  const U = hasCycles(), un = U? 'ciclo' : 'mês', last = rows[rows.length-1];
+  const worst = rows.reduce((a,r)=> r.saldo<a.saldo? r : a, rows[0]), red = rows.filter(r=>r.saldo<0).length;
+  const signed = (v)=>(v>0? '+' : v<0? '−' : '')+fmtCurrency(Math.abs(v)), eff = rnd2(dR-dD);
+  return `<div class="grid grid-4">
+      <div class="card"><div class="stat-label">Efeito por ${un}</div><div class="stat-value ${signClass(eff)} num">${signed(eff)}</div><div class="stat-foot">receita ${signed(dR)} · despesa ${signed(dD)}</div></div>
+      <div class="card"><div class="stat-label">Acumulado em 12 ${U? 'ciclos' : 'meses'}</div><div class="stat-value ${signClass(last.acumulado)} num">${fmtCurrency(last.acumulado)}</div><div class="stat-foot">sem a mudança: ${fmtCurrency(last.acumuladoReal)}</div></div>
+      <div class="card"><div class="stat-label">Diferença no fim</div><div class="stat-value ${signClass(last.diferenca)} num">${signed(last.diferenca)}</div><div class="stat-foot">simulado − real</div></div>
+      <div class="card"><div class="stat-label">Pior ${un}</div><div class="stat-value ${signClass(worst.saldo)} num">${fmtCurrency(worst.saldo)}</div><div class="stat-foot">${worst.label} · ${red} ${U? (red===1? 'ciclo' : 'ciclos') : (red===1? 'mês' : 'meses')} no vermelho</div></div>
+    </div>
+    <div class="table-wrap" style="margin-top:16px"><table><thead><tr><th>${U? 'Ciclo' : 'Mês'}</th><th class="right">Receitas</th><th class="right">Despesas</th><th class="right">Saldo do ${un}</th><th class="right">Acumulado</th><th class="right">Acumulado sem a mudança</th><th class="right">Diferença</th></tr></thead>
+      <tbody>${rows.map(r=>`<tr><td>${escapeHtml(r.label)}</td><td class="right num pos">${fmtCurrency(r.receitas)}</td><td class="right num neg">${fmtCurrency(r.despesas)}</td><td class="right num ${signClass(r.saldo)}">${fmtCurrency(r.saldo)}</td><td class="right num ${signClass(r.acumulado)}">${fmtCurrency(r.acumulado)}</td><td class="right num">${fmtCurrency(r.acumuladoReal)}</td><td class="right num ${signClass(r.diferenca)}">${signed(r.diferenca)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="help-text">Simulação descartável: nada foi salvo nos seus dados reais.</div>`;
 }
 function wireSimulador(){
   wireCurrencyMasks(document.getElementById('report-body'));
-  $('#sim-run').onclick=()=>{
-    const dR = parseCurrencyValue($('#sim-receita').value);
-    const dD = parseCurrencyValue($('#sim-despesa').value);
-    const proj = projectionCycles(12).map(p=>({...p,receitas:p.receitas+dR,despesas:p.despesas+dD,saldo:(p.receitas+dR)-(p.despesas+dD)}));
-    let acc = accumulatedBeforeCycle(cycleAt(0));
-    proj.forEach(p=>{acc+=p.saldo;p.saldoAcumulado=acc;});
-    $('#sim-result').innerHTML = `<div class="table-wrap"><table><thead><tr><th>${hasCycles()? 'Ciclo' : 'Mês'}</th><th class="right">Saldo simulado</th><th class="right">Acumulado</th></tr></thead>
-      <tbody>${proj.map(p=>`<tr><td>${p.label}</td><td class="right num">${fmtCurrency(p.saldo)}</td><td class="right num">${fmtCurrency(p.saldoAcumulado)}</td></tr>`).join('')}</tbody></table></div>
-      <div class="help-text">Simulação descartável — nada foi salvo nos seus dados reais.</div>`;
-  };
+  const read = (id)=>{ const v = parseCurrencyValue($('#'+id).value); return $('#'+id+'-sinal').value==='-'? -v : v; };
+  const run = ()=>{ const dR = read('sim-receita'), dD = read('sim-despesa'); $('#sim-result').innerHTML = simReportHtml(simulateVariation(dR,dD), dR, dD); };
+  $('#sim-run').onclick = run;
+  ['sim-receita','sim-despesa'].forEach(id=>{ $('#'+id).onchange = run; $('#'+id+'-sinal').onchange = run; });
+  run();   // já mostra o cenário atual (sem mudança) ao abrir
 }
 
 /* ===================== CONFIGURAÇÕES ===================== */

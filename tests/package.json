@@ -3,7 +3,7 @@
   "private": true,
   "description": "Testes do Kivo: simulação do app inteiro (todas as telas, dois temas) e checagens do CSS/tema.",
   "scripts": {
-    "test": "node cycles.test.js && node budget.test.js && node invoice-bank.test.js && node alerts.test.js && node simulator.test.js && node planner.test.js && node allowance.test.js && node flow.test.js && node smoke.test.js && node css-theme.test.js",
+    "test": "node cycles.test.js && node budget.test.js && node invoice-bank.test.js && node alerts.test.js && node simulator.test.js && node sim-report.test.js && node planner.test.js && node allowance.test.js && node flow.test.js && node smoke.test.js && node css-theme.test.js",
     "smoke": "node smoke.test.js",
     "css": "node css-theme.test.js",
     "cycles": "node cycles.test.js",
@@ -12,6 +12,7 @@
     "alerts": "node alerts.test.js",
     "simulator": "node simulator.test.js",
     "planner": "node planner.test.js",
+    "simreport": "node sim-report.test.js",
     "allowance": "node allowance.test.js",
     "flow": "node flow.test.js"
   },

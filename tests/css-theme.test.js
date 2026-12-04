@@ -28,7 +28,9 @@ for(const [name,T] of [['escuro',D],['claro',{...D,...L}]]){
   ok(`contraste do tema ${name}: texto, destaques, positivo/negativo e botão principal dentro do recomendado`, bad.length===0 || (console.log('   ',bad),false));
 }
 ok('o tema claro é claro de verdade (fundo e cartões claros, texto escuro)', lum(L['--bg'])>.85 && lum(L['--surface'])>.95 && lum(L['--ink'])<.05 && lum(D['--bg'])<.01);
-ok('logo branco ganha versão para o tema claro', /:root\[data-theme="light"\] \.logo-wordmark[^{]*\{filter:invert\(1\) hue-rotate\(180deg\);\}/.test(css));
+ok('LOGO em texto: duas ocorrências "KIVO" no HTML (barra e login), sem nenhuma imagem de logo, na fonte Poppins carregada pelo app', (html.match(/<span class="wordmark[^"]*"[^>]*>KIVO<\/span>/g)||[]).length===2 && !/<img[^>]*logo/i.test(html) && !/logo-wordmark/.test(html+css) && /family=Poppins:wght@700/.test(html));
+ok('a logo usa a cor do texto do tema (vale no escuro e no claro, sem filtro) e a fonte geométrica em negrito', /\.wordmark\{font-family:'Poppins'[^}]*font-weight:700[^}]*color:var\(--ink\)[^}]*\}/.test(css) && !/invert\(1\)/.test(css));
+ok('o Simulador dos Relatórios ocupa a largura toda (cartão sem largura máxima, formulário em grade)', /\.sim-card\{width:100%;max-width:none;\}/.test(css) && /\.sim-form\{display:grid/.test(css));
 // ===== index.html =====
 ok('index.html: script que define o tema ANTES do CSS (sem piscar) e cor da barra do navegador', html.indexOf('kivo-theme')>0 && html.indexOf('kivo-theme')<html.indexOf('/src/style.css') && /theme-color" content="#0C0C10"/.test(html));
 ok('index.html: botão de tema ao lado das configurações', html.indexOf('id="btn-theme"')>0 && html.indexOf('id="btn-theme"')<html.indexOf('data-view="configuracoes"'));
