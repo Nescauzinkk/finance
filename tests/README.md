@@ -22,6 +22,7 @@ npm test
 - **flow.test.js** testa o fluxo do dinheiro: agrupamentos, totais, geometria do diagrama e as listas detalhadas.
 - **planner.test.js** testa a renda simulada, várias simulações juntas, a faixa de variação do gráfico e o clique que leva ao dia.
 - **sim-report.test.js** testa o Simulador dos Relatórios (variação de receita e despesa por ciclo, em 12 ciclos, em tela cheia).
+- **goals.test.js** testa as metas: o aporte sai de uma conta (e o patrimônio não muda), resgate, desfazer, exclusão, histórico de saldo, reserva do "posso gastar" e fluxo.
 - **css-theme.test.js** confere o CSS e o `index.html`: variáveis definidas, nada do neon antigo,
   contraste de cores nos temas escuro e claro e o script que escolhe o tema antes de a página aparecer.
 

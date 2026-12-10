@@ -1444,7 +1444,7 @@ function dashMetrics(per){
   const sum = a=>rnd2(a.reduce((x,t)=>x+(Number(t.value)||0),0));
   const saldo = rnd2(totalAvailable());
   const aPagar = sum(upDes), aReceber = sum(upRec), atrasado = sum(late);
-  const reservas = rnd2(state.goals.filter(g=>!goalDone(g)).reduce((a,g)=>a+(Number(g.monthlyPlanned)||0),0));
+  const reservas = goalReservePending(per);
   return {saldo, aPagar, aPagarCount:upDes.length, aReceber, atrasado, atrasadoCount:late.length, reservas,
           livre: rnd2(saldo-aPagar-reservas), fimProjetado: rnd2(saldo+aReceber-aPagar)};
 }
@@ -1469,10 +1469,11 @@ function dashSeries(per){
 }
 function dashDayInfo(pts, i){
   const today = todayISO(), p = pts[i], d = p.date;
-  const mk = t=>({description:t.description, type:t.type, value:Number(t.value)||0, note:t.note||''});
+  const isGoal = t=>t.type==='transferencia' && (t.goalId || t.fromGoalId);
+  const mk = t=>({description:t.description, type: isGoal(t)? (t.goalId? 'despesa' : 'receita') : t.type, value:Number(t.value)||0, note: isGoal(t)? 'meta' : (t.note||'')});
   const isFlow = t=>t.type==='receita' || t.type==='despesa';
   let items;
-  if(d<=today) items = state.transactions.filter(t=>isFlow(t) && t.status==='pago' && cashDate(t)===d).map(mk);
+  if(d<=today) items = state.transactions.filter(t=>(isFlow(t) || isGoal(t)) && t.status==='pago' && cashDate(t)===d).map(mk);
   else {
     items = state.transactions.filter(t=>isFlow(t) && t.status==='pendente' && t.date===d).map(mk)
       .concat(virtualEntriesBetween(addDaysToISO(d,-1), d).filter(v=>v.date===d).map(mk));
@@ -1786,7 +1787,9 @@ function flowData(per){
   const rec = flowItems(s.txns.filter(t=>t.type==='receita')), des = flowItems(s.txns.filter(t=>t.type==='despesa'));
   const sum = (a,f)=>rnd2(a.filter(f).reduce((x,i)=>x+i.value,0)), all = ()=>true;
   const entrou = sum(rec,all), saiu = sum(des,all);
-  return {per, rec, des, entrou, saiu, sobra:rnd2(entrou-saiu),
+  const gm = state.transactions.filter(t=>t.type==='transferencia' && (t.goalId || t.fromGoalId) && t.status==='pago' && cashDate(t)>=per.from && cashDate(t)<=per.to);
+  const guardado = rnd2(gm.filter(t=>t.goalId).reduce((a,t)=>a+(Number(t.value)||0),0)), resgatado = rnd2(gm.filter(t=>t.fromGoalId).reduce((a,t)=>a+(Number(t.value)||0),0));
+  return {per, rec, des, entrou, saiu, guardado, resgatado, sobra:rnd2(entrou-saiu),
     recPaid:sum(rec,i=>i.status==='pago'), recPending:sum(rec,i=>i.status!=='pago'), desPaid:sum(des,i=>i.status==='pago'), desPending:sum(des,i=>i.status!=='pago'),
     essential:sum(des,i=>categoryEssential(i.category)), byRecCat:flowGroups(rec,i=>i.category), recByAccount:flowGroups(rec,i=>i.account),
     by:{categoria:flowGroups(des,i=>i.category), tipo:flowGroups(des,i=>FLOW_SOURCE_LABEL[i.source]||'Outros'), pagamento:flowGroups(des,i=>i.method), conta:flowGroups(des,i=>i.account)}};
@@ -1819,8 +1822,11 @@ function flowSankeySvg(fd){
   const take = (groups,n,other)=>{ const top = groups.slice(0,n).map(g=>({key:g.key, label:g.key, value:g.total})), rest = groups.slice(n); if(rest.length) top.push({key:'__outras', label:`${other} (${rest.length})`, value:rnd2(rest.reduce((a,g)=>a+g.total,0))}); return top; };
   const srcs = take(fd.byRecCat,6,'Outras receitas').map(n=>({...n,kind:'in'}));
   const dsts = take(fd.by.categoria,8,'Outras categorias').map(n=>({...n,kind:'out'}));
-  if(fd.sobra>0) dsts.push({key:'__sobra', label:'Sobra do período', value:fd.sobra, kind:'keep'});
-  if(fd.sobra<0) srcs.push({key:'__falta', label:'Do saldo que já tinha', value:-fd.sobra, kind:'gap'});
+  if(fd.guardado>0) dsts.push({key:'__metas', label:'Guardado em metas', value:fd.guardado, kind:'keep'});
+  if(fd.resgatado>0) srcs.push({key:'__resg', label:'Resgatado de metas', value:fd.resgatado, kind:'in'});
+  const rest = rnd2(fd.entrou+(fd.resgatado||0)-fd.saiu-(fd.guardado||0));   // o que sobra depois de pagar tudo e guardar nas metas
+  if(rest>0) dsts.push({key:'__sobra', label:'Sobra do período', value:rest, kind:'keep'});
+  if(rest<0) srcs.push({key:'__falta', label:'Do saldo que já tinha', value:-rest, kind:'gap'});
   const H = Math.min(460, Math.max(260, Math.max(srcs.length,dsts.length)*38));
   const lay = sankeyLayout(srcs, dsts, {W:900, H});
   if(!lay.nodes.length) return '<div class="dash-note">Sem receitas nem despesas neste período.</div>';
@@ -1833,7 +1839,7 @@ function flowSankeySvg(fd){
     const lab = n.kind==='mid'? '' : `<text class="sk-lab" x="${n.side==='src'? n.x-8 : n.x+lay.nodeW+8}" y="${n.y+n.h/2+4}" text-anchor="${n.side==='src'? 'end' : 'start'}">${escapeHtml(trunc(n.label,22))} · ${escapeHtml(fmtCurrency(n.value))}</text>`;
     return `<rect class="sk-node sk-${n.kind}" x="${n.x}" y="${n.y}" width="${lay.nodeW}" height="${n.h}" ${tip(n)}/>${lab}`;
   }).join('');
-  const aria = `Fluxo do dinheiro: entram ${fmtCurrency(fd.entrou)} e saem ${fmtCurrency(fd.saiu)}; ${fd.sobra>=0? 'sobram '+fmtCurrency(fd.sobra) : 'faltam '+fmtCurrency(-fd.sobra)}`;
+  const aria = `Fluxo do dinheiro: entram ${fmtCurrency(fd.entrou)} e saem ${fmtCurrency(fd.saiu)}; ${fd.sobra>=0? 'sobram '+fmtCurrency(fd.sobra) : 'faltam '+fmtCurrency(-fd.sobra)}${fd.guardado>0? '; '+fmtCurrency(fd.guardado)+' guardados em metas' : ''}`;
   return `<svg class="sk-svg" viewBox="0 0 ${lay.W} ${lay.H}" role="img" aria-label="${escapeHtml(aria)}">${bands}${nodes}</svg>`;
 }
 function wireFlowTips(wrap){
@@ -1952,7 +1958,7 @@ function renderObFluxo(){
     <div class="grid grid-4" style="margin-top:12px">
       <div class="card"><div class="stat-label">Entrou</div><div class="stat-value pos num">${fmtCurrency(fd.entrou)}</div><div class="stat-foot">Recebido <b class="pos">${fmtCurrency(fd.recPaid)}</b> · A receber <b class="pos">${fmtCurrency(fd.recPending)}</b></div></div>
       <div class="card"><div class="stat-label">Saiu</div><div class="stat-value neg num">${fmtCurrency(fd.saiu)}</div><div class="stat-foot">Pago <b class="neg">${fmtCurrency(fd.desPaid)}</b> · A pagar <b class="neg">${fmtCurrency(fd.desPending)}</b></div></div>
-      <div class="card"><div class="stat-label">${fd.sobra>=0? 'Sobra' : 'Falta'}</div><div class="stat-value ${signClass(fd.sobra)} num">${fmtCurrency(Math.abs(fd.sobra))}</div><div class="stat-foot">${fd.entrou>0? Math.round(Math.abs(fd.sobra)/fd.entrou*100)+'% do que entrou' : '—'}</div></div>
+      <div class="card"><div class="stat-label">${fd.sobra>=0? 'Sobra' : 'Falta'}</div><div class="stat-value ${signClass(fd.sobra)} num">${fmtCurrency(Math.abs(fd.sobra))}</div><div class="stat-foot">${fd.entrou>0? Math.round(Math.abs(fd.sobra)/fd.entrou*100)+'% do que entrou' : '—'}${fd.guardado>0? ` · ${fmtCurrency(fd.guardado)} foram para metas` : ''}</div></div>
       <div class="card"><div class="stat-label">Essenciais</div><div class="stat-value num">${fmtCurrency(fd.essential)}</div><div class="stat-foot">${essPct}% das saídas · o resto é flexível</div></div>
     </div>
     <div class="card" style="margin-top:16px"><div class="stat-label">Do que entra até onde o dinheiro vai</div>
@@ -2300,12 +2306,17 @@ RENDERERS.lancamentos = function(){
   });
   $$('[data-del]').forEach(b=>b.onclick=()=>{
     confirmModal('Excluir lançamento?','Essa ação não pode ser desfeita.',()=>{
+      const gone = state.transactions.find(t=>t.id===b.dataset.del); if(gone) revertGoalTx(gone);
       state.transactions = state.transactions.filter(t=>t.id!==b.dataset.del); saveState(); RENDERERS.lancamentos(); renderAll();
     });
   });
 };
 function sourceLabel(s){ return {recurring:'Recorrente',installment:'Parcela',debt:'Dívida',income:'Receita fixa'}[s]||''; }
 function openLancModal(t, presetDate, presetType){
+  if(t && (t.goalId || t.fromGoalId)){   // aporte/resgate de meta: não se edita aqui (a meta e a conta ficariam diferentes)
+    confirmModal('Movimentação de meta', 'Para mudar um aporte ou resgate, exclua e registre de novo na tela de Metas. Quer excluir este lançamento agora? A meta volta ao valor que tinha antes.', ()=>{ revertGoalTx(t); state.transactions = state.transactions.filter(x=>x.id!==t.id); saveState(); renderAll(); }, 'Excluir', 'danger');
+    return;
+  }
   const isEdit = !!t;
   const d = presetDate || todayISO();
   openFormModal({
@@ -2357,7 +2368,7 @@ function openLancModal(t, presetDate, presetType){
       saveState(); renderAll();
       if(shiftedInvoice) showToast(`A fatura de ${monthLabel(shiftedInvoice.from.slice(0,7))} já está fechada: este lançamento foi para a de ${monthLabel(shiftedInvoice.to.slice(0,7))}.`);
     },
-    onDelete: isEdit? ()=>{ confirmModal('Excluir lançamento?','Essa ação não pode ser desfeita.',()=>{ state.transactions=state.transactions.filter(x=>x.id!==t.id); saveState(); closeModal(); renderAll(); }); } : null
+    onDelete: isEdit? ()=>{ confirmModal('Excluir lançamento?','Essa ação não pode ser desfeita.',()=>{ revertGoalTx(t); state.transactions=state.transactions.filter(x=>x.id!==t.id); saveState(); closeModal(); renderAll(); }); } : null
   });
   const typeSelect = document.querySelector('#modal-form [name="type"]');
   const toggleFields = ()=>{
@@ -2475,9 +2486,10 @@ function balanceAsOfDate(iso){
     // volta no tempo a partir de hoje: desfaz o efeito de tudo que já foi pago entre essa data e hoje
     let total = total0;
     state.transactions.forEach(t=>{
-      if(t.type==='transferencia' || t.status!=='pago' || !t.date || !txCountsForBalance(t)) return;
+      if(t.status!=='pago' || !t.date || !txCountsForBalance(t)) return;
       const cd = cashDate(t);
       if(cd>iso && cd<=todayIso){
+        if(t.type==='transferencia'){ if(t.goalId) total += Number(t.value); else if(t.fromGoalId) total -= Number(t.value); return; }   // dinheiro que foi para (ou voltou de) uma meta
         total -= (t.type==='receita' || t.type==='ajuste')? Number(t.value) : -Number(t.value);
       }
     });
@@ -3403,36 +3415,163 @@ RENDERERS.metas = function(){
       <div class="stat-foot">${g.deadline? 'Prazo: '+monthLabel(monthKeyOf(g.deadline)) : 'Sem prazo definido'} · aporte planejado ${fmtCurrency(g.monthlyPlanned||0)}/mês</div>
       <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">
         <button class="btn small" data-contribute="${g.id}">${icon('plus',13)} Registrar aporte</button>
+        ${Number(g.currentValue)>0? `<button class="btn small" data-withdraw="${g.id}">Resgatar</button>` : ''}
         <button class="icon-btn" data-edit-goal="${g.id}">${icon('edit',15)}</button><button class="icon-btn" data-del-goal="${g.id}">${icon('trash',15)}</button>
       </div>
+      ${goalMovesHtml(g)}
     </div>`;
   }
+  const goalOf = (id)=>state.goals.find(g=>g.id===id);
   $('#btn-new-goal').onclick=()=>openGoalModal();
-  $$('[data-edit-goal]').forEach(b=>b.onclick=()=>openGoalModal(state.goals.find(g=>g.id===b.dataset.editGoal)));
-  $$('[data-del-goal]').forEach(b=>b.onclick=()=>confirmModal('Excluir meta?','Tem certeza?',()=>{state.goals=state.goals.filter(g=>g.id!==b.dataset.delGoal);saveState();RENDERERS.metas();}));
-  $$('[data-contribute]').forEach(b=>b.onclick=()=>{
-    const g = state.goals.find(x=>x.id===b.dataset.contribute);
-    openFormModal({title:'Registrar aporte em "'+g.name+'"',initial:{value:g.monthlyPlanned||0},fields:[{name:'value',label:'Valor guardado',type:'currency',required:true}],
-      onSubmit(v){
-        g.currentValue = Number(g.currentValue||0)+Number(v.value);
-        g.contributions = g.contributions||[]; g.contributions.push({month:todayMonthKey(),value:v.value});
-        saveState(); renderAll();
-      }});
-  });
+  $$('[data-edit-goal]').forEach(b=>b.onclick=()=>openGoalModal(goalOf(b.dataset.editGoal)));
+  $$('[data-del-goal]').forEach(b=>b.onclick=()=>openGoalDeleteModal(goalOf(b.dataset.delGoal)));
+  $$('[data-contribute]').forEach(b=>b.onclick=()=>openGoalAporteModal(goalOf(b.dataset.contribute)));
+  $$('[data-withdraw]').forEach(b=>b.onclick=()=>openGoalResgateModal(goalOf(b.dataset.withdraw)));
 };
+
+/* ===================== METAS: o dinheiro sai de uma conta e fica na meta ===================== */
+function goalAccountOptions(noneLabel){
+  return [...state.accounts.filter(a=>a.status!=='inativa').map(a=>({value:a.id, label:`${a.name} · saldo ${fmtCurrency(accountBalance(a.id))}`})), {value:'', label:noneLabel}];
+}
+function goalMove(g, kind, accountId, value, date){
+  // aporte: conta → meta. resgate: meta → conta. Com conta escolhida vira uma transferência real (o saldo da conta muda);
+  // sem conta só ajusta a meta (dinheiro que já estava guardado fora do app).
+  value = rnd2(Number(value)||0); date = date || todayISO();
+  const signed = kind==='aporte'? value : -value;
+  let tx = null;
+  if(accountId){
+    tx = {id:uid(), type:'transferencia', source:'manual', category:'Metas', goalName:g.name,
+          description: kind==='aporte'? `Aporte em "${g.name}"` : `Resgate de "${g.name}"`,
+          value, date, month:date.slice(0,7), status:'pago', paidAt:date, forceCount:true, paymentMethod:'—', createdAt:Date.now()};
+    if(kind==='aporte'){ tx.goalId = g.id; tx.accountId = accountId; }
+    else { tx.fromGoalId = g.id; tx.accountId = ''; tx.toAccountId = accountId; }
+    state.transactions.push(tx);
+  }
+  g.currentValue = rnd2((Number(g.currentValue)||0)+signed);
+  g.contributions = g.contributions || [];
+  const entry = {month:date.slice(0,7), date, value:signed, txId:tx? tx.id : null, accountId:accountId||''};
+  g.contributions.push(entry);
+  return {tx, entry, signed};
+}
+function goalUndoMove(g, m){
+  if(m.tx) state.transactions = state.transactions.filter(t=>t!==m.tx);
+  g.contributions = (g.contributions||[]).filter(e=>e!==m.entry);
+  g.currentValue = rnd2((Number(g.currentValue)||0)-m.signed);
+}
+function revertGoalTx(t){
+  // ao excluir um aporte/resgate pela lista de Lançamentos, a meta volta ao que era (senão o dinheiro "apareceria" de novo)
+  const id = t.goalId || t.fromGoalId; if(!id) return false;
+  const g = state.goals.find(x=>x.id===id); if(!g) return false;
+  g.currentValue = rnd2((Number(g.currentValue)||0)+(t.goalId? -Number(t.value) : Number(t.value)));
+  g.contributions = (g.contributions||[]).filter(e=>e.txId!==t.id);
+  return true;
+}
+function goalReservePending(per){
+  // reserva para metas ainda a guardar neste período: o aporte planejado menos o que você JÁ guardou (não conta duas vezes)
+  return rnd2(state.goals.filter(g=>!goalDone(g)).reduce((a,g)=>{
+    const planned = Number(g.monthlyPlanned)||0; if(!(planned>0)) return a;
+    const net = (g.contributions||[]).reduce((x,e)=> (e.date && e.date>=per.from && e.date<=per.to)? x+(Number(e.value)||0) : x, 0);
+    return a+Math.max(0, planned-Math.max(0,net));
+  },0));
+}
+function goalMovesHtml(g){
+  const list = (g.contributions||[]).slice().reverse().slice(0,8);
+  if(!list.length) return '';
+  const name = (id)=>(state.accounts.find(a=>a.id===id)||{}).name;
+  return `<details class="goal-moves"><summary>Movimentações (${(g.contributions||[]).length})</summary>${list.map(e=>{
+    const v = Number(e.value)||0, acc = name(e.accountId);
+    const label = v>=0? `Aporte${acc? ' de '+escapeHtml(acc) : ' (sem conta)'}` : `Resgate${acc? ' para '+escapeHtml(acc) : ''}`;
+    return `<div class="dash-li"><span>${e.date? fmtDM(e.date) : monthLabelShort(e.month)} · ${label}</span><b class="num ${v>=0? 'pos' : 'neg'}">${v>=0? '+' : '−'}${fmtCurrency(Math.abs(v))}</b></div>`;
+  }).join('')}</details>`;
+}
+function openGoalAporteModal(g){
+  openFormModal({
+    title:`Registrar aporte em "${g.name}"`,
+    initial:{value:g.monthlyPlanned||'', accountId:defaultAccountId(), date:todayISO()},
+    fields:[
+      {name:'note', type:'note', html:'O valor <b>sai da conta escolhida</b> e passa a ficar na meta. Seu patrimônio não muda: o dinheiro só trocou de lugar.'},
+      {name:'value', label:'Valor guardado', type:'currency', required:true},
+      {row:[{name:'accountId', label:'De qual conta sai o dinheiro?', type:'select', options:goalAccountOptions('Não descontar de nenhuma conta (já estava guardado)')}, {name:'date', label:'Data', type:'date'}]}
+    ],
+    submitLabel:'Registrar aporte',
+    onSubmit(v){
+      const date = v.date || todayISO();
+      if(!(v.value>0)){ showToast('Informe o valor do aporte.','error'); return; }
+      if(date>todayISO()){ showToast('A data do aporte não pode ser futura.','error'); return; }
+      const go = ()=>{
+        const m = goalMove(g,'aporte',v.accountId,v.value,date);
+        saveState(); renderAll();
+        const acc = state.accounts.find(a=>a.id===v.accountId);
+        showToast(acc? `${fmtCurrency(v.value)} saíram de ${acc.name} e foram para "${g.name}".` : `${fmtCurrency(v.value)} registrados em "${g.name}" (sem descontar de conta).`, '', {label:'Desfazer', fn:()=>{ goalUndoMove(g,m); saveState(); renderAll(); showToast('Aporte desfeito.'); }});
+      };
+      const bal = v.accountId? accountBalance(v.accountId) : Infinity;
+      if(v.value>bal) confirmModal('Saldo insuficiente', `A conta ficará negativa em ${fmtCurrency(rnd2(v.value-bal))}. Registrar o aporte mesmo assim?`, go, 'Registrar', 'primary'); else go();
+    }
+  });
+}
+function openGoalResgateModal(g){
+  openFormModal({
+    title:`Resgatar de "${g.name}"`,
+    initial:{value:g.currentValue||'', accountId:defaultAccountId(), date:todayISO()},
+    fields:[
+      {name:'note', type:'note', html:`A meta tem <b>${fmtCurrency(g.currentValue)}</b>. O valor resgatado <b>volta para a conta escolhida</b>.`},
+      {name:'value', label:'Valor a resgatar', type:'currency', required:true},
+      {row:[{name:'accountId', label:'Para qual conta vai o dinheiro?', type:'select', options:goalAccountOptions('Não somar em nenhuma conta (já usei esse dinheiro)')}, {name:'date', label:'Data', type:'date'}]}
+    ],
+    submitLabel:'Resgatar',
+    onSubmit(v){
+      const date = v.date || todayISO();
+      if(!(v.value>0)){ showToast('Informe o valor do resgate.','error'); return; }
+      if(v.value>Number(g.currentValue)+0.001){ showToast(`A meta só tem ${fmtCurrency(g.currentValue)}.`,'error'); return; }
+      if(date>todayISO()){ showToast('A data do resgate não pode ser futura.','error'); return; }
+      const m = goalMove(g,'resgate',v.accountId,v.value,date);
+      saveState(); renderAll();
+      const acc = state.accounts.find(a=>a.id===v.accountId);
+      showToast(acc? `${fmtCurrency(v.value)} voltaram de "${g.name}" para ${acc.name}.` : `${fmtCurrency(v.value)} retirados de "${g.name}".`, '', {label:'Desfazer', fn:()=>{ goalUndoMove(g,m); saveState(); renderAll(); showToast('Resgate desfeito.'); }});
+    }
+  });
+}
+function openGoalDeleteModal(g){
+  const remove = ()=>{ state.goals = state.goals.filter(x=>x.id!==g.id); saveState(); renderAll(); };
+  if(!(Number(g.currentValue)>0)){ confirmModal('Excluir meta?','Tem certeza?', remove); return; }
+  const first = state.accounts.find(a=>a.status!=='inativa');
+  openFormModal({
+    title:`Excluir "${g.name}"`,
+    initial:{accountId: first? first.id : ''},
+    fields:[
+      {name:'note', type:'note', html:`Esta meta tem <b>${fmtCurrency(g.currentValue)}</b> guardados. O que fazer com esse dinheiro?`},
+      {name:'accountId', label:'Destino do dinheiro', type:'select', options:goalAccountOptions('Só apagar a meta (esse valor deixa de existir no app)')}
+    ],
+    submitLabel:'Excluir meta',
+    onSubmit(v){ if(v.accountId) goalMove(g,'resgate',v.accountId,g.currentValue,todayISO()); remove(); }
+  });
+}
 function openGoalModal(g){
   const isEdit=!!g;
   openFormModal({
     title:isEdit?'Editar meta':'Nova meta',
-    initial: g||{currentValue:0},
+    initial: g? {...g} : {currentValue:0, fromAccount:''},
     fields:[
       {name:'name',label:'Nome da meta',type:'text',required:true},
       {row:[{name:'targetValue',label:'Valor objetivo',type:'currency',required:true},
              {name:'currentValue',label:'Valor atual',type:'currency'}]},
+      ...(isEdit
+        ? [{name:'editNote', type:'note', html:'Mudar o "Valor atual" aqui é só um ajuste e <b>não mexe nas contas</b>. Para guardar dinheiro de uma conta, use "Registrar aporte" no cartão da meta.'}]
+        : [{name:'fromAccount', label:'O valor atual veio de qual conta?', type:'select', options:goalAccountOptions('Já estava guardado (não descontar de nenhuma conta)')},
+           {name:'fromNote', type:'note', html:'Se escolher uma conta, o valor atual <b>sai dela</b> e passa a ficar na meta.'}]),
       {row:[{name:'deadline',label:'Prazo (opcional)',type:'date'},{name:'monthlyPlanned',label:'Aporte mensal planejado',type:'currency'}]}
     ],
-    onSubmit(v){ if(isEdit) Object.assign(g,v); else state.goals.push({id:uid(),contributions:[],...v}); saveState(); renderAll(); },
-    onDelete: isEdit? ()=>{confirmModal('Excluir meta?','Tem certeza?',()=>{state.goals=state.goals.filter(x=>x.id!==g.id);saveState();closeModal();renderAll();});}:null
+    onSubmit(v){
+      if(isEdit){ const {fromAccount, ...rest} = v; Object.assign(g,rest); }
+      else {
+        const {fromAccount, currentValue, ...rest} = v, cv = rnd2(Number(currentValue)||0);
+        const ng = {id:uid(), contributions:[], ...rest, currentValue:0};
+        state.goals.push(ng);
+        if(cv>0) goalMove(ng,'aporte',fromAccount||'',cv,todayISO());
+      }
+      saveState(); renderAll();
+    },
+    onDelete: isEdit? ()=>{ closeModal(); openGoalDeleteModal(g); } : null
   });
 }
 

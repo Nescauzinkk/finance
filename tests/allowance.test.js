@@ -2,7 +2,7 @@
 const {load}=require('./helpers/extract');
 const R=[]; const ok=(l,v)=>R.push([l,!!v]);
 let TODAY='2026-11-05';
-const ctx=load(['pad','addMonthsToKey','daysInMonth','addDaysToISO','daysBetween','fmtDM','fmtCurrency','rnd2','signClass','monthLabel','cashDate','localISODate','accountStartISO','txCountsForBalance','accountBalance','totalAvailable','earliestTrackedDate','goalDone','summarize','periodSummary','cycleFor','hasCycles','cycleAt','cycleLabel','dashMetrics','budgetPeriod','manualCashSpent','allowanceInfo','dailyBreakdown'],
+const ctx=load(['pad','addMonthsToKey','daysInMonth','addDaysToISO','daysBetween','fmtDM','fmtCurrency','rnd2','signClass','monthLabel','cashDate','localISODate','accountStartISO','txCountsForBalance','accountBalance','totalAvailable','earliestTrackedDate','goalDone','summarize','periodSummary','cycleFor','hasCycles','cycleAt','cycleLabel','goalReservePending','dashMetrics','budgetPeriod','manualCashSpent','allowanceInfo','dailyBreakdown'],
   {todayISO:()=>TODAY, todayMonthKey:()=>TODAY.slice(0,7), virtualEntriesBetween:()=>[], Math, Number, String, Object, Array, Set, JSON, Date, parseInt},['MONTH_NAMES']);
 const T=(id,o)=>({id,type:'despesa',source:'manual',description:id,category:'Outros',value:10,status:'pago',accountId:'a1',paymentMethod:'PIX',date:'2026-11-02',month:'2026-11',...o});
 function base(extra,initial){

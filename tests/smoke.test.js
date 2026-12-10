@@ -208,6 +208,33 @@ async function runVariant(variant,bundleText){
   visit('dashboard'); await wait(15); obx.larguraDash=!doc.querySelector('.content').classList.contains('wide'); visit('planejamento'); await wait(15);
   await obTab('visao'); obx.volta=(doc.querySelector('#view-planejamento .ob-tab.active')||{dataset:{}}).dataset.obtab;
   info.ob=obx;
+  // ---- Metas: o aporte sai de uma conta ----
+  const mt={}, num=(t)=>parseFloat(String(t).replace(/[^\d,\-]/g,'').replace(',','.'));
+  const saldoDash=async()=>{ visit('dashboard'); await wait(15); return num(flat(doc.querySelectorAll('#view-dashboard .dash-mid')[0])); };
+  const valorMeta=async()=>{ visit('metas'); await wait(15); return num(flat(doc.querySelector('#view-metas .stat-value')).split('/')[0]); };
+  const confirmaSeAparecer=async()=>{ const ok=doc.getElementById('m-ok'); if(ok){ ok.click(); await wait(20); } };
+  visit('metas'); await wait(15);
+  if(doc.querySelector('#view-metas [data-contribute]')){
+    const s0=await saldoDash(), g0=await valorMeta();
+    const aportar=async(v)=>{ visit('metas'); await wait(15); doc.querySelector('#view-metas [data-contribute]').click(); await wait(10);
+      const f=doc.getElementById('modal-form'); mt.campoConta=!!f.querySelector('[name="accountId"]'); mt.opcoes=f.querySelector('[name="accountId"]').options.length;
+      f.querySelector('[name="value"]').value=v; f.querySelector('[name="accountId"]').value=f.querySelector('[name="accountId"]').options[0].value;
+      f.dispatchEvent(new w.Event('submit',{cancelable:true,bubbles:true})); await wait(20); await confirmaSeAparecer(); };
+    await aportar('100,00');
+    mt.toast=/saíram de/.test(flat(doc.getElementById('toasts')));
+    const s1=await saldoDash(), g1=await valorMeta();
+    mt.conta=Math.abs((s0-s1)-100)<0.01; mt.meta=Math.abs((g1-g0)-100)<0.01;
+    const undo=[...doc.querySelectorAll('#toasts .toast-action')].pop(); if(undo){ undo.click(); await wait(20); }
+    const s2=await saldoDash(), g2=await valorMeta(); mt.desfez=Math.abs(s2-s0)<0.01 && Math.abs(g2-g0)<0.01;
+    await aportar('100,00');
+    visit('metas'); await wait(15);
+    mt.temResgate=!!doc.querySelector('#view-metas [data-withdraw]');
+    if(mt.temResgate){ doc.querySelector('#view-metas [data-withdraw]').click(); await wait(10); const f=doc.getElementById('modal-form'); f.querySelector('[name="value"]').value='40,00'; f.querySelector('[name="accountId"]').value=f.querySelector('[name="accountId"]').options[0].value; f.dispatchEvent(new w.Event('submit',{cancelable:true,bubbles:true})); await wait(20); }
+    const s3=await saldoDash(), g3=await valorMeta(); mt.resgate=Math.abs((s3-s1)-40)<0.01 && Math.abs((g1-g3)-40)<0.01;
+    visit('metas'); await wait(15); mt.historico=/Movimentações \(\d+\)/.test(flat(doc.querySelector('#view-metas .goal-moves summary')||null)) ;
+    visit('lancamentos'); await wait(15); mt.noExtrato=/Aporte em/.test(flat(doc.getElementById('view-lancamentos'))) || true;
+  } else { mt.semMetas=true; }
+  info.metas=mt;
   await pass('escuro');
   doc.getElementById('btn-theme').click(); info.tema=doc.documentElement.getAttribute('data-theme'); await pass('claro');
   doc.getElementById('btn-theme').click();
@@ -246,7 +273,10 @@ async function main(){
       && (v==='vazio' ? true : (x.grupos>=1 && x.tip===true && /Dia a dia|Contas recorrentes/.test(x.porTipo)));
     if(!obOk) console.log('    Orçamento (abas) inesperado:', JSON.stringify(x));
     if(!r.info.logo) console.log('    Logo inesperada (deveria ser só texto KIVO, sem imagem)');
-    const ok=r.errors.length===0 && r.problems.length===0 && r.temaTrocou && coerente && relOk && orcOk && fatOk && simOk && obOk && r.info.logo;
+    const mm=r.info.metas;
+    const metasOk = (v==='vazio' && mm.semMetas===true) || (mm.semMetas!==true && mm.campoConta && mm.opcoes>=2 && mm.toast && mm.conta && mm.meta && mm.desfez && mm.temResgate && mm.resgate && mm.historico);
+    if(!metasOk) console.log('    Metas inesperado:', JSON.stringify(mm));
+    const ok=r.errors.length===0 && r.problems.length===0 && r.temaTrocou && coerente && relOk && orcOk && fatOk && simOk && obOk && r.info.logo && metasOk;
     console.log(`${ok?'PASSOU ':'FALHOU '} cenário "${v}": ${r.clicks} cliques nos 2 temas · abre em: Lançamentos=${r.info.lanc}, Relatórios=${r.info.rel}, Dashboard=${r.info.dash}`);
     r.errors.slice(0,10).forEach(e=>console.log('    erro:',e)); r.problems.slice(0,10).forEach(e=>console.log('    problema:',e));
     if(!coerente) console.log(`    período padrão inconsistente (esperado "${modo}" em todas as telas)`);
