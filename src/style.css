@@ -828,3 +828,10 @@ b.pos,b.neg,td.pos,td.neg{font-weight:700;}
 .goal-moves summary::-webkit-details-marker{display:none;}
 .goal-moves[open] summary{color:var(--ink);margin-bottom:4px;}
 .goal-moves .dash-li{font-size:12.5px;padding:7px 0;}
+
+/* ---------- Menu "+ Novo" com explicação em cada item ---------- */
+.quick-add-menu{min-width:290px;}
+.quick-add-menu button{align-items:flex-start;text-align:left;}
+.quick-add-menu .qa-txt{display:flex;flex-direction:column;gap:2px;}
+.quick-add-menu .qa-txt b{font-weight:600;}
+.quick-add-menu .qa-txt small{font-size:11.5px;font-weight:500;color:var(--ink-soft);line-height:1.3;}

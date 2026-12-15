@@ -2296,7 +2296,7 @@ RENDERERS.lancamentos = function(){
   $('#f-tipo').onchange=e=>{lancFilter.tipo=e.target.value;RENDERERS.lancamentos();};
   $('#f-cat').onchange=e=>{lancFilter.categoria=e.target.value;RENDERERS.lancamentos();};
   $('#f-status').onchange=e=>{lancFilter.status=e.target.value;RENDERERS.lancamentos();};
-  $('#btn-new-lanc').onclick=()=>openLancModal();
+  $('#btn-new-lanc').onclick=()=>openLancNew();
   $$('[data-edit]').forEach(b=>b.onclick=()=>openLancModal(state.transactions.find(t=>t.id===b.dataset.edit)));
   $$('[data-undo]').forEach(b=>b.onclick=()=>undoPayment(b.dataset.undo));
   $$('[data-dup]').forEach(b=>b.onclick=()=>{
@@ -2312,31 +2312,10 @@ RENDERERS.lancamentos = function(){
   });
 };
 function sourceLabel(s){ return {recurring:'Recorrente',installment:'Parcela',debt:'Dívida',income:'Receita fixa'}[s]||''; }
-function openLancModal(t, presetDate, presetType){
-  if(t && (t.goalId || t.fromGoalId)){   // aporte/resgate de meta: não se edita aqui (a meta e a conta ficariam diferentes)
-    confirmModal('Movimentação de meta', 'Para mudar um aporte ou resgate, exclua e registre de novo na tela de Metas. Quer excluir este lançamento agora? A meta volta ao valor que tinha antes.', ()=>{ revertGoalTx(t); state.transactions = state.transactions.filter(x=>x.id!==t.id); saveState(); renderAll(); }, 'Excluir', 'danger');
-    return;
-  }
+function commitLanc(v, t){
+  // grava um lançamento (novo ou editado): usado pela janela de edição e pelos formulários novos
   const isEdit = !!t;
-  const d = presetDate || todayISO();
-  openFormModal({
-    title: isEdit?'Editar lançamento':'Novo lançamento',
-    initial: t? {...t, date:(t.purchaseDate||t.date)} : {date:d,month:monthKeyOf(d),type:presetType||'despesa',status:'pendente',paymentMethod:'PIX',accountId:defaultAccountId()},
-    fields:[
-      {row:[{name:'type',label:'Tipo',type:'select',options:[{value:'despesa',label:'Despesa'},{value:'receita',label:'Receita'},{value:'transferencia',label:'Transferência'}]},
-             {name:'status',label:'Status',type:'select',options:[{value:'pendente',label:'Pendente'},{value:'pago',label:'Pago'}]}]},
-      {name:'description',label:'Descrição',type:'text',required:true},
-      {row:[{name:'category',label:'Categoria',type:'select',options:state.categories.map(c=>({value:c.name,label:c.name}))},
-             {name:'value',label:'Valor',type:'currency',required:true}]},
-      {row:[{name:'accountId',label:'Conta',type:'select',options:accountOptions(t && t.accountId)},
-             {name:'toAccountId',label:'Conta destino (transferência)',type:'select',options:accountOptions()}]},
-      {row:[{name:'date',label:'Data',type:'date',required:true},
-             {name:'paymentMethod',label:'Forma de pagamento',type:'select',options:['Dinheiro','PIX','Débito','Crédito','Transferência','Outro'].map(v=>({value:v,label:v}))}]},
-      {name:'cardId',label:'Cartão (se for compra no crédito)',type:'select',options:cardOptions()},
-      {name:'paidAt',label:'Pago/recebido em (opcional)',type:'date'},
-      {name:'note',label:'Observação',type:'textarea'}
-    ],
-    onSubmit(v){
+  let created = null;
       v.month = monthKeyOf(v.date);
       if(v.type==='transferencia'){ v.category='Transferência'; v.cardId=''; } else { v.toAccountId=''; }
       if(v.type==='receita'){ v.cardId=''; }
@@ -2364,10 +2343,36 @@ function openLancModal(t, presetDate, presetType){
         }
       }
       if(isEdit){ Object.assign(t,v); }
-      else { state.transactions.push({id:uid(),source:'manual',sourceId:null,createdAt:Date.now(),...v}); }
+      else { created = {id:uid(),source:'manual',sourceId:null,createdAt:Date.now(),...v}; state.transactions.push(created); }
       saveState(); renderAll();
       if(shiftedInvoice) showToast(`A fatura de ${monthLabel(shiftedInvoice.from.slice(0,7))} já está fechada: este lançamento foi para a de ${monthLabel(shiftedInvoice.to.slice(0,7))}.`);
-    },
+  return {tx: isEdit? t : created};
+}
+function openLancModal(t, presetDate, presetType){
+  if(t && (t.goalId || t.fromGoalId)){   // aporte/resgate de meta: não se edita aqui (a meta e a conta ficariam diferentes)
+    confirmModal('Movimentação de meta', 'Para mudar um aporte ou resgate, exclua e registre de novo na tela de Metas. Quer excluir este lançamento agora? A meta volta ao valor que tinha antes.', ()=>{ revertGoalTx(t); state.transactions = state.transactions.filter(x=>x.id!==t.id); saveState(); renderAll(); }, 'Excluir', 'danger');
+    return;
+  }
+  const isEdit = !!t;
+  const d = presetDate || todayISO();
+  openFormModal({
+    title: isEdit?'Editar lançamento':'Novo lançamento',
+    initial: t? {...t, date:(t.purchaseDate||t.date)} : {date:d,month:monthKeyOf(d),type:presetType||'despesa',status:'pendente',paymentMethod:'PIX',accountId:defaultAccountId()},
+    fields:[
+      {row:[{name:'type',label:'Tipo',type:'select',options:[{value:'despesa',label:'Despesa'},{value:'receita',label:'Receita'},{value:'transferencia',label:'Transferência'}]},
+             {name:'status',label:'Status',type:'select',options:[{value:'pendente',label:'Pendente'},{value:'pago',label:'Pago'}]}]},
+      {name:'description',label:'Descrição',type:'text',required:true},
+      {row:[{name:'category',label:'Categoria',type:'select',options:state.categories.map(c=>({value:c.name,label:c.name}))},
+             {name:'value',label:'Valor',type:'currency',required:true}]},
+      {row:[{name:'accountId',label:'Conta',type:'select',options:accountOptions(t && t.accountId)},
+             {name:'toAccountId',label:'Conta destino (transferência)',type:'select',options:accountOptions()}]},
+      {row:[{name:'date',label:'Data',type:'date',required:true},
+             {name:'paymentMethod',label:'Forma de pagamento',type:'select',options:['Dinheiro','PIX','Débito','Crédito','Transferência','Outro'].map(v=>({value:v,label:v}))}]},
+      {name:'cardId',label:'Cartão (se for compra no crédito)',type:'select',options:cardOptions()},
+      {name:'paidAt',label:'Pago/recebido em (opcional)',type:'date'},
+      {name:'note',label:'Observação',type:'textarea'}
+    ],
+    onSubmit(v){ commitLanc(v, t); },
     onDelete: isEdit? ()=>{ confirmModal('Excluir lançamento?','Essa ação não pode ser desfeita.',()=>{ revertGoalTx(t); state.transactions=state.transactions.filter(x=>x.id!==t.id); saveState(); closeModal(); renderAll(); }); } : null
   });
   const typeSelect = document.querySelector('#modal-form [name="type"]');
@@ -2591,7 +2596,7 @@ function renderPlanDia(){
   $('#plan-datepicker').onchange=(e)=>{ if(e.target.value){ planDay=e.target.value; RENDERERS.planejamento(); } };
   const todayBtn = $('#plan-today');
   if(todayBtn) todayBtn.onclick=()=>{planDay=todayISO();RENDERERS.planejamento();};
-  $('#btn-new-lanc-day').onclick=()=>openLancModal(null, planDay);
+  $('#btn-new-lanc-day').onclick=()=>openLancNew(planDay);
   $$('[data-edit-day]').forEach(b=>b.onclick=()=>openLancModal(dayTxns.find(t=>t.id===b.dataset.editDay)));
   $$('#view-planejamento [data-undo]').forEach(b=>b.onclick=()=>undoPayment(b.dataset.undo));
   $$('[data-edit-src]').forEach(b=>b.onclick=()=>{
@@ -2816,7 +2821,7 @@ RENDERERS.cartao = function(){
     </div>`;
   }
   $('#btn-new-card').onclick=()=>openCardModal();
-  $('#btn-new-purchase').onclick=()=>openPurchaseModal();
+  $('#btn-new-purchase').onclick=()=>openNewExpense({how:'cartao'});
   $$('[data-edit-card]').forEach(b=>b.onclick=()=>openCardModal(state.cards.find(c=>c.id===b.dataset.editCard)));
   $$('[data-del-card]').forEach(b=>b.onclick=()=>confirmModal('Excluir cartão?','Compras parceladas vinculadas continuarão registradas.',()=>{
     state.cards = state.cards.filter(c=>c.id!==b.dataset.delCard); saveState(); RENDERERS.cartao();
@@ -2832,20 +2837,9 @@ function openCardModal(c){
     onDelete: c? ()=>{confirmModal('Excluir cartão?','Tem certeza?',()=>{state.cards=state.cards.filter(x=>x.id!==c.id);saveState();closeModal();RENDERERS.cartao();});}:null
   });
 }
-function openPurchaseModal(){
-  openFormModal({
-    title:'Nova compra no cartão',
-    initial:{purchaseDate:todayISO(),count:1,cardId:state.cards[0]?.id||''},
-    fields:[
-      {name:'name',label:'Descrição da compra',type:'text',required:true},
-      {row:[{name:'category',label:'Categoria',type:'select',options:categoryOptions('despesa')},
-             {name:'cardId',label:'Cartão',type:'select',options:state.cards.map(c=>({value:c.id,label:c.name}))}]},
-      {row:[{name:'totalValue',label:'Valor total',type:'currency',required:true},
-             {name:'count',label:'Nº de parcelas',type:'number',required:true}]},
-      {name:'purchaseDate',label:'Data da compra',type:'date',required:true},
-      {name:'alreadyPaid',label:'Parcelas já pagas (opcional)',type:'text',inputmode:'numeric',placeholder:'Em branco: o Kivo conta as vencidas até hoje'}
-    ],
-    onSubmit(v){
+function createCardPurchase(v){
+  // compra parcelada no cartão (mesmas regras de fatura dos lançamentos reais)
+
       const count = Math.max(1,parseInt(v.count));
       const card = state.cards.find(c=>c.id===v.cardId);
       const naturalMonth = firstInvoiceMonth(card, v.purchaseDate);
@@ -2856,9 +2850,9 @@ function openPurchaseModal(){
       state.installments.push(inst);
       materializeAll(); renderAll();
       if(startMonth!==naturalMonth && card) showToast(`A fatura de ${monthLabel(invoiceDueDate(card,naturalMonth).slice(0,7))} já está fechada: a compra foi para a de ${monthLabel(invoiceDueDate(card,startMonth).slice(0,7))}.`);
-    }
-  });
+      return inst;
 }
+
 
 /* ===================== FATURAS (parcelamentos no cartão) ===================== */
 function currentInvoiceInfo(cardId){
@@ -4037,6 +4031,161 @@ async function bootApp(){
   const loader = document.getElementById('app-loader');
   if(loader) loader.classList.add('hidden');
 }
+/* ===================== NOVO LANÇAMENTO: um caminho claro para cada coisa ===================== */
+function cardHintText(cardId, date, count, value, repeat){
+  const card = state.cards.find(c=>c.id===cardId); if(!card) return '';
+  if(repeat==='mensal') return `Entra todo mês na fatura do ${card.name}.`;
+  const inv = cardInvoiceFor(card, date||todayISO()), first = openInvoiceMonthFrom(card, inv.invoiceMonth);
+  const due = invoiceDueDate(card, first), shifted = first!==inv.invoiceMonth? ' (a fatura anterior já está fechada)' : '';
+  const n = Math.max(1, Math.min(60, parseInt(count,10)||1));
+  if(n>1) return `${n}x de ${fmtCurrency(rnd2((Number(value)||0)/n))}: a 1ª parcela vence em ${fmtDate(due)} e a última em ${fmtDate(invoiceDueDate(card, addMonthsToKey(first,n-1)))}.${shifted}`;
+  return `Entra na fatura que vence em ${fmtDate(due)}${card.closingDay? ` (o ${card.name} fecha dia ${card.closingDay})` : ''}${shifted}.`;
+}
+function saveNewExpense(v){
+  // um só formulário para toda despesa: avulsa, no cartão (1x ou parcelada) ou que se repete todo mês
+  const value = rnd2(Number(v.value)||0), date = v.date || todayISO(), how = v.how==='cartao'? 'cartao' : 'conta';
+  const count = Math.max(1, Math.min(60, parseInt(v.count,10)||1)), name = String(v.description||'').trim();
+  const category = v.category || 'Outros', accountId = v.accountId || defaultAccountId();
+  if(!name) return {ok:false, error:'Diga o que foi essa despesa.'};
+  if(!(value>0)) return {ok:false, error:'Informe o valor da despesa.'};
+  if(how==='cartao' && !state.cards.some(c=>c.id===v.cardId)) return {ok:false, error:'Escolha o cartão.'};
+  if(v.repeat==='mensal'){
+    const rec = {id:uid(), name, category, value, day:parseInt(date.slice(8,10),10), startDate:date, status:'ativa', paymentMethod: how==='cartao'? 'Crédito' : (v.paymentMethod||'PIX'), cardId: how==='cartao'? v.cardId : '', accountId, isSubscription:false, note:''};
+    state.recurring.push(rec); materializeAll(); saveState(); renderAll();
+    return {ok:true, kind:'recorrente', rec, message:`Despesa fixa criada: ${fmtCurrency(value)} todo dia ${rec.day}.`};
+  }
+  if(how==='cartao' && count>1){
+    const inst = createCardPurchase({name, category, cardId:v.cardId, totalValue:value, count, purchaseDate:date, alreadyPaid:''});
+    return {ok:true, kind:'parcelado', inst, message:`Compra parcelada em ${count}x de ${fmtCurrency(inst.installmentValue)} lançada no cartão.`};
+  }
+  const r = commitLanc({type:'despesa', description:name, category, value, date, status: how==='cartao'? 'pendente' : (v.status==='pago'? 'pago' : 'pendente'), paidAt:'', accountId, toAccountId:'', paymentMethod: how==='cartao'? 'Crédito' : (v.paymentMethod||'PIX'), cardId: how==='cartao'? v.cardId : '', note:''}, null);
+  const tx = r.tx;
+  return {ok:true, kind:'avulsa', tx, message: how==='cartao'? `Compra no cartão registrada: ${fmtCurrency(value)}.` : `Despesa registrada: ${fmtCurrency(value)}.`,
+          undo:()=>{ state.transactions = state.transactions.filter(x=>x!==tx); saveState(); renderAll(); }};
+}
+function saveNewIncome(v){
+  const value = rnd2(Number(v.value)||0), date = v.date || todayISO(), name = String(v.description||'').trim();
+  const category = v.category || 'Outros', accountId = v.accountId || defaultAccountId();
+  if(!name) return {ok:false, error:'Diga o que foi essa receita.'};
+  if(!(value>0)) return {ok:false, error:'Informe o valor da receita.'};
+  if(v.repeat==='mensal'){
+    const inc = {id:uid(), name, type:'Outros', category, value, frequency:'mensal', startDate:date, day:parseInt(date.slice(8,10),10), accountId, paymentMethod:'PIX', status:'ativa', note:''};
+    state.incomes.push(inc); materializeAll(); saveState(); renderAll();
+    return {ok:true, kind:'recorrente', inc, message:`Receita fixa criada: ${fmtCurrency(value)} todo dia ${inc.day}.`};
+  }
+  const tx = commitLanc({type:'receita', description:name, category, value, date, status: v.status==='pago'? 'pago' : 'pendente', paidAt:'', accountId, toAccountId:'', paymentMethod:'PIX', cardId:'', note:''}, null).tx;
+  return {ok:true, kind:'avulsa', tx, message:`Receita registrada: ${fmtCurrency(value)}.`, undo:()=>{ state.transactions = state.transactions.filter(x=>x!==tx); saveState(); renderAll(); }};
+}
+function saveNewTransfer(v){
+  const value = rnd2(Number(v.value)||0), date = v.date || todayISO();
+  if(!(value>0)) return {ok:false, error:'Informe o valor da transferência.'};
+  if(!v.accountId || !v.toAccountId) return {ok:false, error:'Escolha as duas contas.'};
+  if(v.accountId===v.toAccountId) return {ok:false, error:'A conta de origem e a de destino precisam ser diferentes.'};
+  const tx = commitLanc({type:'transferencia', description:String(v.description||'').trim() || 'Transferência', category:'Transferência', value, date, status: date<=todayISO()? 'pago' : 'pendente', paidAt:'', accountId:v.accountId, toAccountId:v.toAccountId, paymentMethod:'—', cardId:'', note:''}, null).tx;
+  return {ok:true, kind:'avulsa', tx, message:`Transferência registrada: ${fmtCurrency(value)}.`, undo:()=>{ state.transactions = state.transactions.filter(x=>x!==tx); saveState(); renderAll(); }};
+}
+function newEntryToast(r){ showToast(r.message, '', r.undo? {label:'Desfazer', fn:()=>{ r.undo(); showToast('Desfeito.'); }} : undefined); }
+function openNewExpense(opts){
+  opts = opts || {};
+  const today = todayISO(), date0 = opts.date || today, hasCards = state.cards.length>0;
+  const methods = paymentOptions().filter(o=>o.value!=='Crédito');
+  openFormModal({
+    title:'Nova despesa',
+    initial:{description:'', value:'', how:(opts.how==='cartao' && hasCards)? 'cartao' : 'conta', accountId:defaultAccountId(), paymentMethod:(methods[0]||{}).value||'PIX', cardId:(state.cards[0]||{}).id||'', count:1, date:date0, repeat:'nao', status:date0<=today? 'pago' : 'pendente'},
+    fields:[
+      {name:'description', label:'O que foi?', type:'text', required:true},
+      {row:[{name:'value', label:'Valor', type:'currency', required:true}, {name:'category', label:'Categoria', type:'select', options:categoryOptions('despesa')}]},
+      {name:'how', label:`Como você pagou, ou vai pagar?${hasCards? '' : ' (para usar cartão, cadastre um em Cartões)'}`, type:'select', options:[{value:'conta', label:'Da minha conta (Pix, débito, dinheiro, boleto…)'}, ...(hasCards? [{value:'cartao', label:'No cartão de crédito'}] : [])]},
+      {row:[{name:'accountId', label:'De qual conta sai?', type:'select', options:accountOptions()}, {name:'paymentMethod', label:'Forma', type:'select', options:methods}]},
+      {row:[{name:'cardId', label:'Cartão', type:'select', options:state.cards.map(c=>({value:c.id,label:c.name}))}, {name:'count', label:'Parcelas (1 = à vista no cartão)', type:'number'}]},
+      {name:'cardHint', type:'note', html:'<span id="ne-hint"></span>'},
+      {row:[{name:'date', label:'Data', type:'date', required:true}, {name:'repeat', label:'Quantas vezes?', type:'select', options:[{value:'nao',label:'Só esta vez'},{value:'mensal',label:'Todo mês (conta fixa ou assinatura)'}]}]},
+      {name:'status', label:'Situação', type:'select', options:[{value:'pago',label:'Já paguei'},{value:'pendente',label:'Ainda vou pagar'}]}
+    ],
+    submitLabel:'Salvar despesa',
+    onSubmit(v){ const r = saveNewExpense(v); if(!r.ok){ showToast(r.error,'error'); return; } newEntryToast(r); }
+  });
+  const form = document.getElementById('modal-form'); if(!form) return;
+  const f = (n)=>form.querySelector(`[name="${n}"]`), box = (n)=>f(n).closest('.field'), show = (n,on)=>{ box(n).style.display = on? '' : 'none'; };
+  const lab = (n,t)=>{ const l = box(n).querySelector('label'); if(l) l.textContent = t; };
+  let statusTouched = false; f('status').addEventListener('change',()=>{ statusTouched = true; });
+  const sync = ()=>{
+    const card = f('how').value==='cartao', rep = f('repeat').value==='mensal';
+    show('accountId',!card); show('paymentMethod',!card); show('cardId',card); show('count',card && !rep); show('status',!card && !rep);
+    lab('date', rep? 'Primeira cobrança' : card? 'Data da compra' : 'Data');
+    const el = document.getElementById('ne-hint');
+    if(el){ const txt = card? cardHintText(f('cardId').value, f('date').value, f('count').value, parseCurrencyValue(f('value').value), f('repeat').value) : ''; el.textContent = txt; el.parentElement.style.display = txt? '' : 'none'; }
+  };
+  ['how','repeat','cardId'].forEach(n=>f(n).addEventListener('change',sync));
+  ['count','value'].forEach(n=>{ f(n).addEventListener('input',sync); f(n).addEventListener('change',sync); });
+  f('date').addEventListener('change',()=>{ if(!statusTouched) f('status').value = f('date').value<=today? 'pago' : 'pendente'; sync(); });
+  sync();
+}
+function openNewIncome(opts){
+  opts = opts || {};
+  const today = todayISO(), date0 = opts.date || today;
+  openFormModal({
+    title:'Nova receita',
+    initial:{description:'', value:'', accountId:defaultAccountId(), date:date0, repeat:'nao', status:date0<=today? 'pago' : 'pendente'},
+    fields:[
+      {name:'description', label:'O que foi?', type:'text', required:true},
+      {row:[{name:'value', label:'Valor', type:'currency', required:true}, {name:'category', label:'Categoria', type:'select', options:categoryOptions('receita')}]},
+      {row:[{name:'accountId', label:'Em qual conta cai?', type:'select', options:accountOptions()}, {name:'date', label:'Data', type:'date', required:true}]},
+      {name:'repeat', label:'Quantas vezes?', type:'select', options:[{value:'nao',label:'Só esta vez'},{value:'mensal',label:'Todo mês (salário, aluguel recebido…)'}]},
+      {name:'status', label:'Situação', type:'select', options:[{value:'pago',label:'Já recebi'},{value:'pendente',label:'Ainda vou receber'}]}
+    ],
+    submitLabel:'Salvar receita',
+    onSubmit(v){ const r = saveNewIncome(v); if(!r.ok){ showToast(r.error,'error'); return; } newEntryToast(r); }
+  });
+  const form = document.getElementById('modal-form'); if(!form) return;
+  const f = (n)=>form.querySelector(`[name="${n}"]`), box = (n)=>f(n).closest('.field');
+  let statusTouched = false; f('status').addEventListener('change',()=>{ statusTouched = true; });
+  const sync = ()=>{ const rep = f('repeat').value==='mensal'; box('status').style.display = rep? 'none' : ''; const l = box('date').querySelector('label'); if(l) l.textContent = rep? 'Primeiro recebimento' : 'Data'; };
+  f('repeat').addEventListener('change',sync);
+  f('date').addEventListener('change',()=>{ if(!statusTouched) f('status').value = f('date').value<=today? 'pago' : 'pendente'; });
+  sync();
+}
+function openNewTransfer(opts){
+  opts = opts || {};
+  const accs = state.accounts.filter(a=>a.status!=='inativa');
+  openFormModal({
+    title:'Nova transferência',
+    initial:{accountId:(accs[0]||{}).id||'', toAccountId:(accs[1]||accs[0]||{}).id||'', value:'', date:opts.date || todayISO(), description:''},
+    fields:[
+      {name:'note', type:'note', html:'Mover dinheiro entre as suas contas. Não é receita nem despesa: o total disponível não muda.'},
+      {row:[{name:'accountId', label:'De qual conta sai?', type:'select', options:accountOptions()}, {name:'toAccountId', label:'Para qual conta vai?', type:'select', options:accountOptions()}]},
+      {row:[{name:'value', label:'Valor', type:'currency', required:true}, {name:'date', label:'Data', type:'date', required:true}]},
+      {name:'description', label:'Descrição (opcional)', type:'text'}
+    ],
+    submitLabel:'Salvar transferência',
+    onSubmit(v){ const r = saveNewTransfer(v); if(!r.ok){ showToast(r.error,'error'); return; } newEntryToast(r); }
+  });
+}
+function quickGoalAporte(){
+  const goals = state.goals;
+  if(!goals.length){ showToast('Você ainda não tem metas. Crie uma na tela Metas.','error'); switchView('metas'); return; }
+  if(goals.length===1){ openGoalAporteModal(goals[0]); return; }
+  openFormModal({
+    title:'Guardar em qual meta?', initial:{goalId:goals[0].id},
+    fields:[{name:'goalId', label:'Meta', type:'select', options:goals.map(g=>({value:g.id, label:`${g.name} · ${fmtCurrency(g.currentValue)} de ${fmtCurrency(g.targetValue)}`}))}],
+    submitLabel:'Continuar',
+    onSubmit(v){ const g = state.goals.find(x=>x.id===v.goalId); if(g) openGoalAporteModal(g); }
+  });
+}
+function openNewEntryChooser(opts){
+  const date = (opts && opts.date) || todayISO();
+  choiceModal('O que você quer registrar?','Despesa: gastei ou vou pagar (inclui cartão, parcelas e contas que se repetem). Receita: recebi ou vou receber. Transferência: movi dinheiro entre as minhas contas. Guardar em meta: separei dinheiro para um objetivo.',[
+    {label:'Despesa', action:()=>openNewExpense({date})}, {label:'Receita', action:()=>openNewIncome({date})},
+    {label:'Transferência', action:()=>openNewTransfer({date})}, {label:'Guardar em meta', action:()=>quickGoalAporte()}]);
+}
+function openLancNew(presetDate, presetType){
+  // ponto único de entrada para registrar algo novo (a janela antiga fica só para EDITAR)
+  const date = presetDate || todayISO();
+  if(presetType==='despesa') return openNewExpense({date});
+  if(presetType==='receita') return openNewIncome({date});
+  if(presetType==='transferencia') return openNewTransfer({date});
+  openNewEntryChooser({date});
+}
 function wireQuickAdd(){
   const btn = document.getElementById('btn-quick-add');
   if(!btn) return;
@@ -4045,16 +4194,14 @@ function wireQuickAdd(){
     const existing = document.querySelector('.quick-add-menu');
     if(existing){ existing.remove(); return; }
     const items = [
-      {label:'Receita', ic:'trendingUp', action:()=>openLancModal(null, todayISO(), 'receita')},
-      {label:'Despesa', ic:'trendingDown', action:()=>openLancModal(null, todayISO(), 'despesa')},
-      {label:'Transferência', ic:'repeat', action:()=>openLancModal(null, todayISO(), 'transferencia')},
-      {label:'Compra no cartão', ic:'creditcard', action:()=>{ switchView('cartao'); }},
-      {label:'Meta', ic:'target', action:()=>{ switchView('metas'); setTimeout(()=>document.getElementById('btn-new-goal')?.click(),50); }},
-      {label:'Conta', ic:'wallet', action:()=>{ switchView('contas'); setTimeout(()=>document.getElementById('btn-new-account')?.click(),50); }}
+      {label:'Despesa', hint:'Gastei ou vou pagar (cartão, parcelas, contas fixas)', ic:'trendingDown', action:()=>openNewExpense()},
+      {label:'Receita', hint:'Recebi ou vou receber (salário, extras)', ic:'trendingUp', action:()=>openNewIncome()},
+      {label:'Transferência', hint:'Movi dinheiro entre as minhas contas', ic:'repeat', action:()=>openNewTransfer()},
+      {label:'Guardar em meta', hint:'Separei dinheiro para um objetivo', ic:'target', action:()=>quickGoalAporte()}
     ];
     const menu = document.createElement('div');
     menu.className = 'quick-add-menu';
-    menu.innerHTML = items.map((it,i)=>`<button data-i="${i}">${icon(it.ic,15)}${escapeHtml(it.label)}</button>`).join('');
+    menu.innerHTML = items.map((it,i)=>`<button data-i="${i}">${icon(it.ic,15)}<span class="qa-txt"><b>${escapeHtml(it.label)}</b><small>${escapeHtml(it.hint)}</small></span></button>`).join('');
     btn.parentElement.appendChild(menu);
     menu.querySelectorAll('button').forEach(b=>b.onclick=(ev)=>{ ev.stopPropagation(); items[+b.dataset.i].action(); menu.remove(); });
     const closeOnOutside = (ev)=>{ if(!menu.contains(ev.target)){ menu.remove(); document.removeEventListener('click',closeOnOutside); } };
