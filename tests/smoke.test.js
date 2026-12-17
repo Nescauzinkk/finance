@@ -274,6 +274,29 @@ async function runVariant(variant,bundleText){
   if(bp && !bp.disabled){ bp.click(); await wait(10); qa.nova=/Nova despesa/.test(flat(doc.getElementById('modal-root'))) && doc.querySelector('#modal-form [name="how"]').value==='cartao'; closeModal(); } else { qa.nova=true; }
   visit('planejamento'); await wait(15); doc.querySelector('#view-planejamento .ob-tab[data-obtab="dia"]').click(); await wait(15); doc.getElementById('btn-new-lanc-day').click(); await wait(10); qa.escolhaDia=/O que você quer registrar/.test(flat(doc.getElementById('modal-root'))); closeModal();
   doc.querySelector('#view-planejamento .ob-tab[data-obtab="visao"]').click(); await wait(15);
+  // ---- Editar lançamento (mesmo formato do "+ Novo") ----
+  const ed={};
+  const rowOfL=(txt)=>[...doc.querySelectorAll('#view-lancamentos tbody tr')].find(tr=>new RegExp(txt).test(tr.textContent));
+  const goLanc=async()=>{ visit('lancamentos'); await wait(15); const tu=doc.querySelector('#view-lancamentos .lp-btn[data-lpmode="tudo"]'); if(tu){ tu.click(); await wait(15); } };
+  await goLanc(); let rowE=rowOfL('ZZ café');
+  if(rowE){
+    rowE.querySelector('[data-edit]').click(); await wait(10);
+    ed.titulo=/Editar lançamento/.test(flat(doc.getElementById('modal-root'))); ed.valores=doc.querySelector('#modal-form [name="description"]').value==='ZZ café';
+    ed.conta=vis('accountId') && vis('paymentMethod') && !vis('cardId') && !vis('toAccountId') && vis('type') && vis('how');
+    if(temCartao){ fillF({how:'cartao'}); ed.cartao=vis('cardId') && !vis('accountId') && !vis('paymentMethod') && /fatura|vence/.test(flat(doc.getElementById('ee-hint'))); fillF({how:'conta'}); }
+    fillF({type:'transferencia'}); ed.transf=vis('toAccountId') && !vis('category') && !vis('how'); fillF({type:'despesa'});
+    fillF({description:'ZZ café 2',value:'15,00'}); ed.toast=await submitF(); await wait(15); ed.nome=!!rowOfL('ZZ café 2') && !rowOfL('ZZ café [^2]');
+  }
+  await goLanc(); const rowT=rowOfL('ZZ transf');
+  if(rowT){
+    rowT.querySelector('[data-edit]').click(); await wait(10);
+    const from=doc.querySelector('#modal-form [name="accountId"]').value; fillF({toAccountId:from}); ed.erroToast=await submitF(); await wait(15);
+    ed.reabriu=/Editar lançamento/.test(flat(doc.getElementById('modal-root'))); closeModal();
+  }
+  await goLanc(); const manyRows=[...doc.querySelectorAll('#view-lancamentos tbody tr')].slice(0,40);
+  for(const tr of manyRows){ const b=tr.querySelector('[data-edit]'); if(!b) continue; b.click(); await wait(8); const mt=flat(doc.getElementById('modal-root'));
+    if(/veio de uma conta fixa|parcela de um parcelamento|parcela de uma dívida|receita fixa/.test(mt) && doc.getElementById('modal-form')){ ed.gerado=!vis('type') && !vis('how') && /Mudar aqui altera só/.test(mt); closeModal(); break; } closeModal(); }
+  info.ed=ed;
   info.qa=qa;
   await pass('escuro');
   doc.getElementById('btn-theme').click(); info.tema=doc.documentElement.getAttribute('data-theme'); await pass('claro');
@@ -321,7 +344,10 @@ async function main(){
       && (!q2.temCartao || (q2.cartao && q2.dica && q2.mensal && /Compra no cartão registrada/.test(q2.t2) && /parcelada em 3x/.test(q2.t3)))
       && (q2.contas<2 || /Transferência registrada/.test(q2.t7)) && q2.meta && q2.l1 && q2.l2 && q2.l5 && q2.l7 && q2.parcelado && q2.fixa && q2.salario && q2.escolha && q2.nova && q2.escolhaDia;
     if(!qaOk) console.log('    Lançamento rápido inesperado:', JSON.stringify(q2));
-    const ok=r.errors.length===0 && r.problems.length===0 && r.temaTrocou && coerente && relOk && orcOk && fatOk && simOk && obOk && r.info.logo && metasOk && qaOk;
+    const e2=r.info.ed;
+    const edOk = e2.titulo && e2.valores && e2.conta && e2.transf && /Lançamento atualizado/.test(e2.toast) && e2.nome && (!q2.temCartao || e2.cartao) && (e2.erroToast===undefined || (/precisam ser diferentes/.test(e2.erroToast) && e2.reabriu)) && e2.gerado!==false;
+    if(!edOk) console.log('    Editar lançamento inesperado:', JSON.stringify(e2));
+    const ok=r.errors.length===0 && r.problems.length===0 && r.temaTrocou && coerente && relOk && orcOk && fatOk && simOk && obOk && r.info.logo && metasOk && qaOk && edOk;
     console.log(`${ok?'PASSOU ':'FALHOU '} cenário "${v}": ${r.clicks} cliques nos 2 temas · abre em: Lançamentos=${r.info.lanc}, Relatórios=${r.info.rel}, Dashboard=${r.info.dash}`);
     r.errors.slice(0,10).forEach(e=>console.log('    erro:',e)); r.problems.slice(0,10).forEach(e=>console.log('    problema:',e));
     if(!coerente) console.log(`    período padrão inconsistente (esperado "${modo}" em todas as telas)`);

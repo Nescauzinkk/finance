@@ -2348,49 +2348,92 @@ function commitLanc(v, t){
       if(shiftedInvoice) showToast(`A fatura de ${monthLabel(shiftedInvoice.from.slice(0,7))} já está fechada: este lançamento foi para a de ${monthLabel(shiftedInvoice.to.slice(0,7))}.`);
   return {tx: isEdit? t : created};
 }
+/* ===================== EDITAR LANÇAMENTO: o mesmo formato do "+ Novo" ===================== */
+function editValuesFrom(raw, t){
+  // converte o que veio do formulário no que o commitLanc grava, e valida. Lançamentos gerados (conta fixa, parcela, dívida) não trocam de tipo.
+  const locked = !!(t.source && t.source!=='manual');
+  const type = locked? t.type : (raw.type || t.type);
+  const value = rnd2(Number(raw.value)||0), description = String(raw.description||'').trim();
+  if(!description) return {ok:false, error:'Diga o que foi.'};
+  if(!(value>0)) return {ok:false, error:'Informe o valor.'};
+  const status = raw.status==='pago'? 'pago' : 'pendente';
+  const base = {type, description, value, date:raw.date || t.date, status, paidAt: status==='pago'? (raw.paidAt||'') : '', note:raw.note||'', accountId:raw.accountId || t.accountId || defaultAccountId()};
+  if(type==='transferencia'){
+    if(!raw.toAccountId || raw.toAccountId===base.accountId) return {ok:false, error:'A conta de origem e a de destino precisam ser diferentes.'};
+    return {ok:true, v:{...base, category:'Transferência', toAccountId:raw.toAccountId, cardId:'', purchaseDate:'', paymentMethod:t.paymentMethod || '—'}};
+  }
+  const card = type==='despesa' && raw.how==='cartao';
+  if(card && !state.cards.some(c=>c.id===raw.cardId)) return {ok:false, error:'Escolha o cartão.'};
+  const v = {...base, category:raw.category || t.category || 'Outros', toAccountId:'', cardId: card? raw.cardId : '', paymentMethod: card? 'Crédito' : (raw.paymentMethod || t.paymentMethod || 'PIX')};
+  if(!card) v.purchaseDate = '';
+  return {ok:true, v};
+}
+const EDIT_SOURCE_NOTE = {
+  recurring:'Este lançamento veio de uma conta fixa. Mudar aqui altera só este mês; para mudar todos, edite em Recorrentes.',
+  income:'Este lançamento veio de uma receita fixa. Mudar aqui altera só este mês; para mudar todos, edite em Recorrentes (aba Receitas).',
+  installment:'Esta é uma parcela de um parcelamento. Mudar aqui altera só esta parcela.',
+  debt:'Esta é uma parcela de uma dívida. Mudar aqui altera só esta parcela.'
+};
+function openEditEntry(t, draft){
+  const locked = !!(t.source && t.source!=='manual'), hasCards = state.cards.length>0 || !!t.cardId;
+  const names = state.categories.map(c=>c.name); if(t.category && !names.includes(t.category)) names.push(t.category);
+  const base = {type:t.type, status:t.status||'pendente', description:t.description||'', category:t.category||names[0]||'', value:t.value, how:t.cardId? 'cartao' : 'conta',
+    accountId:t.accountId||'', toAccountId:t.toAccountId||'', paymentMethod:t.paymentMethod||'PIX', cardId:t.cardId||'', date:(t.purchaseDate||t.date), paidAt:t.paidAt||'', note:t.note||''};
+  openFormModal({
+    title:'Editar lançamento',
+    initial:{...base, ...(draft||{})},
+    fields:[
+      ...(locked? [{name:'srcNote', type:'note', html:escapeHtml(EDIT_SOURCE_NOTE[t.source] || 'Este lançamento foi gerado automaticamente. Mudar aqui altera só ele.')}] : []),
+      {row:[{name:'type', label:'Tipo', type:'select', options:[{value:'despesa',label:'Despesa'},{value:'receita',label:'Receita'},{value:'transferencia',label:'Transferência'}]},
+            {name:'status', label:'Situação', type:'select', options:[{value:'pendente',label:'Pendente'},{value:'pago',label:'Pago'}]}]},
+      {name:'description', label:'O que foi?', type:'text', required:true},
+      {row:[{name:'value', label:'Valor', type:'currency', required:true}, {name:'category', label:'Categoria', type:'select', options:names.map(n=>({value:n,label:n}))}]},
+      {name:'how', label:'Como foi pago?', type:'select', options:[{value:'conta',label:'Da minha conta (Pix, débito, dinheiro, boleto…)'}, ...(hasCards? [{value:'cartao',label:'No cartão de crédito'}] : [])]},
+      {row:[{name:'accountId', label:'Conta', type:'select', options:accountOptions(t.accountId)}, {name:'toAccountId', label:'Para qual conta vai?', type:'select', options:accountOptions(t.toAccountId)}]},
+      {row:[{name:'paymentMethod', label:'Forma', type:'select', options:['Dinheiro','PIX','Débito','Crédito','Transferência','Outro'].map(v=>({value:v,label:v}))}, {name:'cardId', label:'Cartão', type:'select', options:state.cards.map(c=>({value:c.id,label:c.name}))}]},
+      {name:'cardHint', type:'note', html:'<span id="ee-hint"></span>'},
+      {row:[{name:'date', label:'Data', type:'date', required:true}, {name:'paidAt', label:'Pago em', type:'date'}]},
+      {name:'note', label:'Observação', type:'textarea'}
+    ],
+    submitLabel:'Salvar alterações',
+    onSubmit(raw){
+      const r = editValuesFrom(raw, t);
+      if(!r.ok){ showToast(r.error,'error'); openEditEntry(t, raw); return; }   // reabre com o que você digitou
+      commitLanc(r.v, t); showToast('Lançamento atualizado.');
+    },
+    onDelete:()=>{ confirmModal('Excluir lançamento?','Essa ação não pode ser desfeita.',()=>{ revertGoalTx(t); state.transactions = state.transactions.filter(x=>x.id!==t.id); saveState(); closeModal(); renderAll(); }); }
+  });
+  const form = document.getElementById('modal-form'); if(!form) return;
+  const f = (n)=>form.querySelector(`[name="${n}"]`), box = (n)=>f(n).closest('.field'), show = (n,on)=>{ box(n).style.display = on? '' : 'none'; };
+  const lab = (n,txt)=>{ const l = box(n).querySelector('label'); if(l) l.textContent = txt; };
+  const optText = (n,v,txt)=>{ const o = [...f(n).options].find(x=>x.value===v); if(o) o.textContent = txt; };
+  const sync = ()=>{
+    const type = f('type').value, isT = type==='transferencia', isD = type==='despesa', card = isD && f('how').value==='cartao';
+    show('type',!locked); show('how', isD && !locked); show('category',!isT); show('accountId',!card); show('toAccountId',isT);
+    show('paymentMethod',!isT && !card); show('cardId',card); show('paidAt', f('status').value==='pago');
+    lab('accountId', isT? 'De qual conta sai?' : isD? 'De qual conta sai?' : 'Em qual conta cai?');
+    lab('date', card? 'Data da compra' : 'Data'); lab('paidAt', isD? 'Pago em' : isT? 'Realizada em' : 'Recebido em');
+    optText('status','pendente', isD? 'Ainda vou pagar' : isT? 'Agendada' : 'Ainda vou receber'); optText('status','pago', isD? 'Já paguei' : isT? 'Já aconteceu' : 'Já recebi');
+    const el = document.getElementById('ee-hint');
+    if(el){
+      let txt = '';
+      if(card){ const same = f('cardId').value===t.cardId && f('date').value===(t.purchaseDate||t.date);
+        txt = same? `Continua na fatura que vence em ${fmtDate(t.date)}.` : cardHintText(f('cardId').value, f('date').value, 1, parseCurrencyValue(f('value').value), 'nao'); }
+      el.textContent = txt; el.parentElement.style.display = txt? '' : 'none';
+    }
+  };
+  ['type','status','how','cardId'].forEach(n=>f(n).addEventListener('change',sync));
+  f('date').addEventListener('change',sync); f('value').addEventListener('input',sync);
+  sync();
+}
 function openLancModal(t, presetDate, presetType){
-  if(t && (t.goalId || t.fromGoalId)){   // aporte/resgate de meta: não se edita aqui (a meta e a conta ficariam diferentes)
+  // criar: um caminho só (openLancNew). editar: openEditEntry, no mesmo formato do "+ Novo"
+  if(!t) return openLancNew(presetDate, presetType);
+  if(t.goalId || t.fromGoalId){   // aporte/resgate de meta: não se edita aqui (a meta e a conta ficariam diferentes)
     confirmModal('Movimentação de meta', 'Para mudar um aporte ou resgate, exclua e registre de novo na tela de Metas. Quer excluir este lançamento agora? A meta volta ao valor que tinha antes.', ()=>{ revertGoalTx(t); state.transactions = state.transactions.filter(x=>x.id!==t.id); saveState(); renderAll(); }, 'Excluir', 'danger');
     return;
   }
-  const isEdit = !!t;
-  const d = presetDate || todayISO();
-  openFormModal({
-    title: isEdit?'Editar lançamento':'Novo lançamento',
-    initial: t? {...t, date:(t.purchaseDate||t.date)} : {date:d,month:monthKeyOf(d),type:presetType||'despesa',status:'pendente',paymentMethod:'PIX',accountId:defaultAccountId()},
-    fields:[
-      {row:[{name:'type',label:'Tipo',type:'select',options:[{value:'despesa',label:'Despesa'},{value:'receita',label:'Receita'},{value:'transferencia',label:'Transferência'}]},
-             {name:'status',label:'Status',type:'select',options:[{value:'pendente',label:'Pendente'},{value:'pago',label:'Pago'}]}]},
-      {name:'description',label:'Descrição',type:'text',required:true},
-      {row:[{name:'category',label:'Categoria',type:'select',options:state.categories.map(c=>({value:c.name,label:c.name}))},
-             {name:'value',label:'Valor',type:'currency',required:true}]},
-      {row:[{name:'accountId',label:'Conta',type:'select',options:accountOptions(t && t.accountId)},
-             {name:'toAccountId',label:'Conta destino (transferência)',type:'select',options:accountOptions()}]},
-      {row:[{name:'date',label:'Data',type:'date',required:true},
-             {name:'paymentMethod',label:'Forma de pagamento',type:'select',options:['Dinheiro','PIX','Débito','Crédito','Transferência','Outro'].map(v=>({value:v,label:v}))}]},
-      {name:'cardId',label:'Cartão (se for compra no crédito)',type:'select',options:cardOptions()},
-      {name:'paidAt',label:'Pago/recebido em (opcional)',type:'date'},
-      {name:'note',label:'Observação',type:'textarea'}
-    ],
-    onSubmit(v){ commitLanc(v, t); },
-    onDelete: isEdit? ()=>{ confirmModal('Excluir lançamento?','Essa ação não pode ser desfeita.',()=>{ revertGoalTx(t); state.transactions=state.transactions.filter(x=>x.id!==t.id); saveState(); closeModal(); renderAll(); }); } : null
-  });
-  const typeSelect = document.querySelector('#modal-form [name="type"]');
-  const toggleFields = ()=>{
-    const type = typeSelect.value;
-    const isTransfer = type==='transferencia';
-    const isDespesa = type==='despesa';
-    const catField = document.querySelector('#modal-form [name="category"]')?.closest('.field');
-    const toAccField = document.querySelector('#modal-form [name="toAccountId"]')?.closest('.field');
-    const cardField = document.querySelector('#modal-form [name="cardId"]')?.closest('.field');
-    if(catField) catField.style.display = isTransfer? 'none':'';
-    if(toAccField) toAccField.style.display = isTransfer? '':'none';
-    if(cardField) cardField.style.display = isDespesa? '':'none';
-  };
-  if(typeSelect){ toggleFields(); typeSelect.addEventListener('change', toggleFields); }
-  const statusSelect = document.querySelector('#modal-form [name="status"]');
-  const togglePaid = ()=>{ const f = document.querySelector('#modal-form [name="paidAt"]'); const box = f && f.closest('.field'); if(box) box.style.display = statusSelect.value==='pago'? '' : 'none'; };
-  if(statusSelect){ togglePaid(); statusSelect.addEventListener('change', togglePaid); }
+  openEditEntry(t);
 }
 
 /* ===================== PLANEJAMENTO ===================== */
