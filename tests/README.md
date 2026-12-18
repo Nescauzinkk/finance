@@ -25,6 +25,7 @@ npm test
 - **goals.test.js** testa as metas: o aporte sai de uma conta (e o patrimônio não muda), resgate, desfazer, exclusão, histórico de saldo, reserva do "posso gastar" e fluxo.
 - **quick-add.test.js** testa o lançamento rápido: onde cada tipo de despesa vai parar (conta, cartão à vista, parcelado, todo mês), receita, transferência, validações e a dica do cartão.
 - **edit-entry.test.js** testa a edição de lançamentos no mesmo formato do "+ Novo": conversão do formulário, validações e o efeito de trocar conta/cartão, tipo e situação.
+- **indicators.test.js** testa os indicadores gerenciais (poupança, metas, compromissos, essenciais, reserva, endividamento, cartão, variação): contas, semáforos, casos sem dados e a tela.
 - **css-theme.test.js** confere o CSS e o `index.html`: variáveis definidas, nada do neon antigo,
   contraste de cores nos temas escuro e claro e o script que escolhe o tema antes de a página aparecer.
 

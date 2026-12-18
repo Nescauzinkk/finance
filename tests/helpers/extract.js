@@ -9,7 +9,14 @@ function grab(name){
 }
 function load(names, globals={}, consts=[]){
   const ctx=vm.createContext({...globals});
-  const cs=consts.map(c=>{ const m=SRC.match(new RegExp('^(?:const|let) '+c+' = .*$','m')); if(!m) throw new Error('constante não encontrada: '+c); return m[0]; });
+  const cs=consts.map(c=>{
+    const m=SRC.match(new RegExp('^(?:const|let) '+c+' = .*$','m')); if(!m) throw new Error('constante não encontrada: '+c);
+    const code=m[0].replace(/\s*\/\/.*$/,'').trimEnd();
+    if(!/[\{\[\(]$/.test(code)) return m[0];          // constante de uma linha
+    let i=m.index+m[0].indexOf('='), d=0; const open='{[(', close='}])';   // várias linhas: até fechar os colchetes
+    for(;i<SRC.length;i++){ const ch=SRC[i]; if(open.includes(ch)) d++; else if(close.includes(ch)){ d--; if(d===0) break; } }
+    const end=SRC.indexOf('\n',i); return SRC.slice(m.index, end<0? SRC.length : end);
+  });
   vm.runInContext([...cs,...names.map(grab)].join('\n'),ctx); return ctx;
 }
 module.exports={grab,load};

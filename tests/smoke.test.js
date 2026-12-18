@@ -110,6 +110,11 @@ async function runVariant(variant,bundleText){
   await clickTab('comparativo'); rel.compSelects=doc.querySelectorAll('#report-body select').length; rel.compOpcoes=(doc.querySelector('#comp-cycle-a')||{options:[]}).options.length;
   if(doc.querySelector('#comp-cycle-b')){ const sel=doc.querySelector('#comp-cycle-b'); sel.value='-2'; sel.dispatchEvent(new w.Event('change')); await wait(15); rel.compTrocou=doc.querySelector('#comp-cycle-b').value==='-2'; }
   await clickTab('graficos'); rel.graf=([...doc.querySelectorAll('#report-body h2')].map(h=>h.textContent).find(t=>/^Saldo/.test(t))||'');
+  await clickTab('indicadores'); rel.indCards=doc.querySelectorAll('#report-body .ind-card').length; rel.indSel=!!doc.getElementById('ind-cycle'); rel.indChart=!!doc.getElementById('chart-ind-hist');
+  rel.indTitulos=[...doc.querySelectorAll('#report-body .ind-card .stat-label')].map(e=>e.textContent.trim()).join('|');
+  const isel=doc.getElementById('ind-cycle'); if(isel){ isel.value=isel.options[Math.max(0,isel.selectedIndex-1)].value; isel.dispatchEvent(new w.Event('change',{bubbles:true})); await wait(20); rel.indTroca=doc.querySelectorAll('#report-body .ind-card').length; isel.value=''; }
+  rel.indLimpo=!/NaN|undefined|Infinity/.test(doc.getElementById('report-body').innerHTML);
+  const isel2=doc.getElementById('ind-cycle'); if(isel2){ isel2.value='0'; isel2.dispatchEvent(new w.Event('change',{bubbles:true})); await wait(20); }
   await clickTab('simulador'); rel.simAuto=doc.querySelectorAll('#sim-result tbody tr').length; rel.simCols=doc.querySelectorAll('#sim-result thead th').length; rel.simLargo=!!doc.querySelector('#report-body .sim-card') && !/max-width/.test(doc.querySelector('#report-body .sim-card').getAttribute('style')||'');
   const run=doc.getElementById('sim-run'); if(run){ run.click(); await wait(15); rel.sim=(doc.querySelector('#sim-result thead th')||{}).textContent; rel.simLinhas=doc.querySelectorAll('#sim-result tbody tr').length; }
   await clickTab('resumo');
@@ -314,7 +319,7 @@ async function main(){
     const r=await runVariant(v,code); rodados++; const ciclo=esperado[v].ciclo; const modo=ciclo? 'ciclo' : 'mes';
     const coerente=r.info.lanc===modo && r.info.rel===modo && r.info.dash===modo && r.info.lancCicloBtn===ciclo;
     const q=r.info.rel2, unidade=ciclo? 'ciclo' : 'mês';
-    const relOk = q.projLinhas===12 && q.compSelects===2 && q.compOpcoes===31 && q.compTrocou===true && q.simLinhas===12 && q.simAuto===12 && q.simCols===7 && q.simLargo &&
+    const relOk = q.projLinhas===12 && q.compSelects===2 && q.compOpcoes===31 && q.compTrocou===true && q.indCards===8 && q.indSel && q.indChart && q.indTroca===8 && q.indLimpo && /Taxa de poupança/.test(q.indTitulos) && /Reserva/.test(q.indTitulos) && q.simLinhas===12 && q.simAuto===12 && q.simCols===7 && q.simLargo &&
       (ciclo? (/Projeção 12 ciclos/.test(q.abas) && /Comparativo de ciclos/.test(q.abas) && q.projCab==='Ciclo' && /^\d\d\/\d\d a \d\d\/\d\d\/\d\d$/.test(q.projPrimeira) && q.sim==='Ciclo' && /ciclo/.test(q.graf))
             : (/Projeção 12 meses/.test(q.abas) && /Comparativo mensal/.test(q.abas) && q.projCab==='Mês' && /\d{4}$/.test(q.projPrimeira) && q.sim==='Mês' && /mensal/.test(q.graf)));
     if(!relOk) console.log('    Relatórios inesperado:', JSON.stringify(q));

@@ -835,3 +835,14 @@ b.pos,b.neg,td.pos,td.neg{font-weight:700;}
 .quick-add-menu .qa-txt{display:flex;flex-direction:column;gap:2px;}
 .quick-add-menu .qa-txt b{font-weight:600;}
 .quick-add-menu .qa-txt small{font-size:11.5px;font-weight:500;color:var(--ink-soft);line-height:1.3;}
+
+/* ---------- Indicadores gerenciais ---------- */
+.ind-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:16px;}
+.ind-card{border-left:3px solid var(--line-strong);display:flex;flex-direction:column;gap:6px;}
+.ind-card.ind-verde{border-left-color:var(--pos);} .ind-card.ind-amarelo{border-left-color:var(--warn);} .ind-card.ind-vermelho{border-left-color:var(--neg);}
+.ind-val{font-family:'Sora',sans-serif;font-weight:700;font-size:30px;line-height:1.1;margin-top:4px;}
+.ind-verde .ind-val{color:var(--pos);} .ind-amarelo .ind-val{color:var(--warn);} .ind-vermelho .ind-val{color:var(--neg);}
+.ind-meta{font-size:12px;color:var(--ink-soft);}
+.ind-formula{margin-top:auto;border-top:1px solid var(--line-soft);padding-top:8px;font-size:12.5px;color:var(--ink-soft);}
+.ind-formula summary{cursor:pointer;font-weight:600;list-style:none;} .ind-formula summary::-webkit-details-marker{display:none;}
+.ind-formula[open] summary{color:var(--ink);margin-bottom:4px;} .ind-tip{margin-top:6px;color:var(--ink);}

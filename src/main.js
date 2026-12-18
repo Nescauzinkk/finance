@@ -1076,6 +1076,111 @@ function dashLimitsHtml(){
     ${rows.length>5? `<div class="dash-note">+ ${rows.length-5} categoria${rows.length-5===1? '' : 's'} com limite</div>` : ''}
   </div>`;
 }
+/* ===================== INDICADORES GERENCIAIS ===================== */
+let indOffset = 0;   // 0 = ciclo atual
+const IND_RULES = {   // regras de bolso: "alto é bom" ou "baixo é bom", com o limite do verde e do amarelo
+  poupanca:{dir:'high', green:20, yellow:10}, metas:{dir:'high', green:10, yellow:5},
+  compromissos:{dir:'low', green:50, yellow:70}, essenciais:{dir:'low', green:50, yellow:60},
+  reserva:{dir:'high', green:6, yellow:3}, endividamento:{dir:'low', green:6, yellow:12},
+  cartao:{dir:'low', green:30, yellow:60}, variacao:{dir:'low', green:5, yellow:15}
+};
+function indStatus(key, v){
+  const r = IND_RULES[key]; if(v===null || v===undefined || isNaN(v)) return 'sem';
+  if(r.dir==='high') return v>=r.green? 'verde' : v>=r.yellow? 'amarelo' : 'vermelho';
+  return v<=r.green? 'verde' : v<=r.yellow? 'amarelo' : 'vermelho';
+}
+function cycleFlow(c){
+  // receitas e despesas do ciclo: o que realmente aconteceu se ele já acabou; o previsto (pago + pendente) se está em andamento ou é futuro
+  const past = c.to < todayISO(), s = periodSummary(c);
+  const items = s.txns.filter(t=>t.type==='despesa' && (!past || t.status==='pago'));
+  const sum = (f)=>rnd2(items.filter(f).reduce((a,t)=>a+(Number(t.value)||0),0));
+  const gm = state.transactions.filter(t=>t.type==='transferencia' && (t.goalId || t.fromGoalId) && t.status==='pago' && cashDate(t)>=c.from && cashDate(t)<=c.to);
+  const net = gm.reduce((a,t)=>a+(t.goalId? 1 : -1)*(Number(t.value)||0),0);
+  return {c, past, rec: past? s.realizedReceitas : s.plannedReceitas, des: sum(()=>true),
+    compromissos: sum(t=>t.virtual || t.source==='recurring' || t.source==='installment' || t.source==='debt'),
+    dividas: sum(t=>t.source==='installment' || t.source==='debt'), essenciais: sum(t=>categoryEssential(t.category)), guardado: rnd2(Math.max(0,net))};
+}
+function indicatorsFor(offset){
+  const c = cycleAt(offset), f = cycleFlow(c), prev = cycleFlow(cycleAt(offset-1)), un = hasCycles()? 'ciclo' : 'mês', unPl = hasCycles()? 'ciclos' : 'meses';
+  const pct = (a,b)=> b>0? rnd2(a/b*100) : null;
+  const fmtP = (v)=>`${v<0? '−' : ''}${Math.abs(v).toFixed(1).replace('.',',')}%`, fmtM = (v)=>`${v.toFixed(1).replace('.',',')} ${v>1? unPl : un}`;
+  const past3 = [prev, cycleFlow(cycleAt(offset-2)), cycleFlow(cycleAt(offset-3))].map(x=>x.essenciais).filter(v=>v>0);
+  const essMed = past3.length? rnd2(past3.reduce((a,b)=>a+b,0)/past3.length) : f.essenciais;
+  const goalsTotal = rnd2(state.goals.reduce((a,g)=>a+(Number(g.currentValue)||0),0)), contas = rnd2(totalAvailable());
+  const reserva = essMed>0? rnd2((contas+goalsTotal)/essMed) : null, reservaContas = essMed>0? rnd2(contas/essMed) : null;
+  const pat = dashPatrimonio(f.rec), endiv = f.rec>0? rnd2(pat.passivos/f.rec) : null;
+  const cards = state.cards.filter(cd=>Number(cd.limit)>0), lim = cards.reduce((a,cd)=>a+Number(cd.limit),0), used = rnd2(cards.reduce((a,cd)=>a+cardUsed(cd.id),0));
+  const cartao = lim>0? rnd2(used/lim*100) : null, variacao = prev.des>0? rnd2((f.des-prev.des)/prev.des*100) : null;
+  const R = fmtCurrency(f.rec), semRenda = `Sem receitas neste ${un}: não dá para calcular.`;
+  const list = [
+    {key:'poupanca', label:'Taxa de poupança', value:pct(f.rec-f.des,f.rec), meta:'Meta: 20% ou mais (10% a 20% é atenção)',
+      show:(v)=>fmtP(v), text:(v)=> f.rec<=0? semRenda : v<0? `Você gasta mais do que ganha neste ${un}.` : `Sobram cerca de R$ ${Math.round(v)} de cada R$ 100 que entram.`,
+      formula:`(Receitas ${R} − despesas ${fmtCurrency(f.des)}) ÷ receitas`, tip:'Defina um aporte fixo para uma meta assim que a renda cair na conta, antes de gastar.'},
+    {key:'metas', label:'Guardado em metas', value:pct(f.guardado,f.rec), meta:'Meta: 10% da renda ou mais (5% a 10% é atenção)',
+      show:(v)=>fmtP(v), text:(v)=> f.rec<=0? semRenda : f.guardado>0? `Você guardou ${fmtCurrency(f.guardado)} em metas neste ${un}.` : `Nada foi guardado em metas neste ${un}.`,
+      formula:`Aportes líquidos em metas ${fmtCurrency(f.guardado)} ÷ receitas ${R}`, tip:'Registre os aportes na tela Metas escolhendo a conta de origem: só assim eles entram nesta conta.'},
+    {key:'compromissos', label:'Compromissos fixos', value:pct(f.compromissos,f.rec), meta:'Meta: até 50% da renda (50% a 70% é atenção)',
+      show:(v)=>fmtP(v), text:(v)=> f.rec<=0? semRenda : `Contas fixas, parcelas e dívidas pedem ${fmtCurrency(f.compromissos)} por ${un}. Esse é o seu ponto de equilíbrio: abaixo disso de renda você fecha no vermelho. Folga: ${fmtCurrency(rnd2(f.rec-f.compromissos))}.`,
+      formula:`(Contas fixas + parcelas + dívidas) ${fmtCurrency(f.compromissos)} ÷ receitas ${R}`, tip:'Revise assinaturas e renegocie parcelas e dívidas: cada real fixo a menos vira folga em todos os ciclos seguintes.'},
+    {key:'essenciais', label:'Gastos essenciais', value: f.essenciais>0? pct(f.essenciais,f.rec) : null, meta:'Meta: até 50% da renda (50% a 60% é atenção)',
+      show:(v)=>fmtP(v), text:(v)=> f.essenciais<=0? 'Nenhuma despesa de categoria essencial neste período. Marque as categorias essenciais em Configurações para este indicador funcionar.' : f.rec<=0? semRenda : `Moradia, mercado, saúde e afins somam ${fmtCurrency(f.essenciais)} (${fmtP(pct(f.essenciais,f.des)||0)} das suas despesas).`,
+      formula:`Despesas de categorias essenciais ${fmtCurrency(f.essenciais)} ÷ receitas ${R}`, tip:'Se o essencial pesa muito, o ganho está em renda ou moradia, não em cortar o supérfluo.'},
+    {key:'reserva', label:'Reserva (cobertura)', value:reserva, meta:'Meta: 6 ciclos ou mais de gastos essenciais (3 a 6 é atenção)',
+      show:(v)=>fmtM(v), text:(v)=> v===null? 'Sem despesas essenciais para estimar a cobertura. Marque as categorias essenciais em Configurações.' : `Se a renda parasse hoje, o que você tem (contas + metas) cobriria ${fmtM(v)} de gastos essenciais. Só o que está nas contas: ${fmtM(reservaContas)}.`,
+      formula:`(Contas ${fmtCurrency(contas)} + metas ${fmtCurrency(goalsTotal)}) ÷ gasto essencial médio por ${un} ${fmtCurrency(essMed)}${past3.length? ' (média dos '+past3.length+' anteriores)' : ''}`, tip:'Construa a reserva em uma meta própria e só mexa nela para emergências.'},
+    {key:'endividamento', label:'Endividamento', value:endiv, meta:'Meta: até 6 meses de renda (6 a 12 é atenção)',
+      show:(v)=>fmtM(v), text:(v)=> f.rec<=0? semRenda : pat.passivos<=0? 'Sem dívidas nem parcelas a pagar.' : `Dívidas e parcelas que ainda faltam pagar (${fmtCurrency(pat.passivos)}) equivalem a ${fmtM(v)} de renda.`,
+      formula:`(Dívidas ${fmtCurrency(pat.dividas)} + parcelas futuras ${fmtCurrency(pat.parcelas)}) ÷ receitas ${R}`, tip:'Quite primeiro o que tem juros maiores; antecipar parcelas costuma dar desconto.'},
+    {key:'cartao', label:'Uso do limite do cartão', value:cartao, meta:'Meta: até 30% do limite (30% a 60% é atenção)',
+      show:(v)=>fmtP(v), text:(v)=> lim<=0? 'Nenhum cartão com limite cadastrado.' : `${fmtCurrency(used)} de ${fmtCurrency(lim)} do limite estão comprometidos (valor de hoje).`,
+      formula:`Faturas e compras pendentes ${fmtCurrency(used)} ÷ limite total ${fmtCurrency(lim)}`, tip:'Limite muito usado deixa pouca margem para emergências e pesa na análise de crédito.'},
+    {key:'variacao', label:'Variação dos gastos', value:variacao, meta:'Meta: crescer até 5% sobre o anterior (5% a 15% é atenção)',
+      show:(v)=>(v>0? '+' : v<0? '' : '')+fmtP(v), text:(v)=> prev.des<=0? `O ${un} anterior não teve despesas para comparar.` : `Despesas de ${fmtCurrency(f.des)} contra ${fmtCurrency(prev.des)} no ${un} anterior.`,
+      formula:`(Despesas ${fmtCurrency(f.des)} − anterior ${fmtCurrency(prev.des)}) ÷ anterior`, tip:'Olhe o Comparativo para ver quais categorias puxaram a alta.'}
+  ].map(it=>({...it, status:indStatus(it.key,it.value), display: it.value===null? '—' : it.show(it.value), explain: it.text(it.value)}));
+  const count = (st)=>list.filter(i=>i.status===st).length;
+  const worst = list.find(i=>i.status==='vermelho') || list.find(i=>i.status==='amarelo') || null;
+  return {c, f, prev, list, verde:count('verde'), amarelo:count('amarelo'), vermelho:count('vermelho'), sem:count('sem'), worst, essMed, reserva, reservaContas};
+}
+function indHistory(offset){
+  const labels = [], poupanca = [], compromissos = [], essenciais = [];
+  for(let o=offset-5; o<=offset; o++){
+    const f = cycleFlow(cycleAt(o)); labels.push(cycleShort(cycleAt(o)));
+    const p = (a)=> f.rec>0? rnd2(a/f.rec*100) : null;
+    poupanca.push(p(f.rec-f.des)); compromissos.push(p(f.compromissos)); essenciais.push(f.essenciais>0? p(f.essenciais) : null);
+  }
+  return {labels, poupanca, compromissos, essenciais};
+}
+function renderIndicadores(){
+  const U = hasCycles(), un = U? 'ciclo' : 'mês', ind = indicatorsFor(indOffset), badge = {verde:['green','No caminho'], amarelo:['gold','Atenção'], vermelho:['rust','Crítico'], sem:['grey','Sem dados']};
+  const open = !ind.c.to || ind.c.to>=todayISO();
+  return `
+    <div class="field-row" style="max-width:560px;margin-bottom:8px"><div class="field"><label>${U? 'Ciclo' : 'Mês'}</label><select id="ind-cycle">${cycleOptions(indOffset)}</select></div></div>
+    <div class="help-text" style="margin-top:0">${open? `Este ${un} ainda não acabou: os valores são <b>previstos</b> (o que já aconteceu mais o que está lançado para acontecer).` : `Este ${un} já acabou: os valores são os que <b>realmente aconteceram</b>.`} Reserva, endividamento e cartão mostram a situação de hoje.</div>
+    <div class="grid grid-4" style="margin-top:12px">
+      <div class="card"><div class="stat-label">No caminho</div><div class="stat-value pos num">${ind.verde}</div><div class="stat-foot">de ${ind.list.length} indicadores</div></div>
+      <div class="card"><div class="stat-label">Atenção</div><div class="stat-value num" style="color:var(--warn)">${ind.amarelo}</div><div class="stat-foot">perto do limite</div></div>
+      <div class="card"><div class="stat-label">Críticos</div><div class="stat-value neg num">${ind.vermelho}</div><div class="stat-foot">precisam de ação</div></div>
+      <div class="card"><div class="stat-label">${ind.worst? 'Comece por aqui' : 'Tudo certo'}</div><div class="dash-note" style="margin-top:10px;color:var(--ink)">${ind.worst? `<b>${escapeHtml(ind.worst.label)}</b>: ${escapeHtml(ind.worst.tip)}` : 'Nenhum indicador pede atenção neste período.'}</div></div>
+    </div>
+    <div class="ind-grid" style="margin-top:16px">${ind.list.map(it=>`<div class="card ind-card ind-${it.status}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div class="stat-label">${escapeHtml(it.label)}</div><span class="badge ${badge[it.status][0]}">${badge[it.status][1]}</span></div>
+      <div class="ind-val num">${escapeHtml(it.display)}</div>
+      <div class="dash-note" style="color:var(--ink)">${escapeHtml(it.explain)}</div>
+      <div class="ind-meta">${escapeHtml(it.meta)}</div>
+      <details class="ind-formula"><summary>Como é calculado</summary><div>${escapeHtml(it.formula)}</div><div class="ind-tip">${escapeHtml(it.tip)}</div></details>
+    </div>`).join('')}</div>
+    <div class="card" style="margin-top:16px"><div class="stat-label">Evolução nos últimos 6 ${U? 'ciclos' : 'meses'} (% da renda)</div>
+      <div class="chart-box" style="margin-top:12px"><canvas id="chart-ind-hist"></canvas></div>
+      <div class="dash-note">Poupança em alta e compromissos em queda são o caminho. Linhas cortadas são ${un === 'ciclo' ? 'ciclos' : 'meses'} sem receita.</div></div>`;
+}
+function wireIndicadores(){
+  const sel = document.getElementById('ind-cycle'); if(sel) sel.onchange = (e)=>{ indOffset = parseInt(e.target.value,10); RENDERERS.relatorios(); };
+  const h = indHistory(indOffset), line = (label,data,color)=>({label, data, borderColor:color, backgroundColor:'transparent', tension:.25, pointRadius:3, pointBackgroundColor:color, spanGaps:false});
+  renderChart('chart-ind-hist', {type:'line', data:{labels:h.labels, datasets:[line('Taxa de poupança',h.poupanca,CHART_COLORS.green), line('Compromissos fixos',h.compromissos,CHART_COLORS.yellow), line('Gastos essenciais',h.essenciais,CHART_COLORS.accent)]},
+    options:{responsive:true, maintainAspectRatio:false, plugins:{legend:{labels:{usePointStyle:true, boxWidth:8}}, tooltip:{callbacks:{label:(c)=>`${c.dataset.label}: ${c.raw===null? '—' : c.raw.toFixed(1).replace('.',',')+'%'}`}}},
+      scales:{x:{grid:{color:CHART_COLORS.line}}, y:{grid:{color:CHART_COLORS.line}, ticks:{callback:(v)=>v+'%'}}}}});
+}
 function cycleBalanceChart(canvasId, back, fwd){
   const sd = state.settings.primeiroDiaMes, labels = [], saldos = [], acumulados = [];
   let c = cycleAt(-back), acc = accumulatedBeforeCycle(c);
@@ -3688,12 +3793,13 @@ RENDERERS.relatorios = function(){
   const usesPeriod = PERIOD_SUBTABS.includes(reportSubtab);
   const per = reportPeriod();
   $('#view-relatorios').innerHTML = `
-    <div class="view-head"><div><h1>Relatórios</h1><div class="view-sub">Pareto 80/20, ponto de equilíbrio e projeção de 12 ${hasCycles()? 'ciclos' : 'meses'}</div></div>
+    <div class="view-head"><div><h1>Relatórios</h1><div class="view-sub">Indicadores, Pareto 80/20, ponto de equilíbrio e projeção de 12 ${hasCycles()? 'ciclos' : 'meses'}</div></div>
       ${usesPeriod? periodNavHtml(per) : ''}
     </div>
     ${usesPeriod? periodBarHtml() : ''}
     <div class="subtabs">
       <button class="subtab" data-sub="resumo">Resumo</button>
+      <button class="subtab" data-sub="indicadores">Indicadores</button>
       <button class="subtab" data-sub="comparativo">${hasCycles()? 'Comparativo de ciclos' : 'Comparativo mensal'}</button>
       <button class="subtab" data-sub="graficos">Gráficos</button>
       <button class="subtab" data-sub="pareto">Pareto 80/20</button>
@@ -3717,6 +3823,7 @@ RENDERERS.relatorios = function(){
   }
   const body = $('#report-body');
   if(reportSubtab==='resumo') body.innerHTML = renderResumo();
+  else if(reportSubtab==='indicadores') { body.innerHTML = renderIndicadores(); wireIndicadores(); }
   else if(reportSubtab==='comparativo') { body.innerHTML = renderComparativo(); wireComparativo(); }
   else if(reportSubtab==='graficos') { body.innerHTML = renderGraficos(); wireGraficos(); }
   else if(reportSubtab==='pareto') body.innerHTML = renderPareto();
