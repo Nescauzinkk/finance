@@ -3,7 +3,7 @@
    Falha se houver erro de execução ou texto suspeito (undefined, NaN, [object Object]...). */
 const path=require('path'), fs=require('fs'); const esbuild=require('esbuild'); const {JSDOM,VirtualConsole}=require('jsdom');
 const ROOT=path.resolve(__dirname,'..');
-const VIEWS=['dashboard','contas','lancamentos','cartao','planejamento','recorrentes','parcelamentos','dividas','metas','relatorios','configuracoes'];
+const VIEWS=['dashboard','contas','lancamentos','cartao','faturas','planejamento','recorrentes','parcelamentos','dividas','metas','relatorios','configuracoes'];
 const BAD=/\bundefined\b|\bNaN\b|\[object|Infinity|\bnull\b/;
 const SKIP=/sair|excluir|apagar|resetar|restaurar|limpar tudo|desfazer tudo|deletar|remover/i;
 const wait=(ms)=>new Promise(r=>setTimeout(r,ms));
@@ -75,9 +75,10 @@ async function runVariant(variant,bundleText){
   w.URL.createObjectURL=()=>'blob:x'; w.confirm=()=>true; w.__STATE=buildState(variant);
   w.eval(bundleText); await wait(400);
   if(doc.getElementById('app-root').style.display!=='flex') errors.add('o app não abriu depois do login');
-  info.logo = doc.querySelectorAll('.wordmark').length===2 && doc.querySelector('.topbar-wordmark').textContent==='KIVO' && doc.querySelector('.auth-wordmark').textContent==='KIVO' && !doc.querySelector('img[src*="logo"]');
+  info.logo = doc.querySelectorAll('.wordmark').length===3 && doc.querySelector('.sb-wordmark').textContent==='KIVO' && doc.querySelector('.auth-wordmark').textContent==='KIVO' && !doc.querySelector('img[src*="logo"]');
   const closeModal=()=>{ const c=doc.getElementById('m-cancel'); if(c) c.click(); const mr=doc.getElementById('modal-root'); if(mr) mr.innerHTML=''; };
-  const visit=(v)=>{ const n=doc.querySelector(`.nav-item[data-view="${v}"]`); if(n) n.click(); };
+  const GRP={cartao:'contas',faturas:'contas',parcelamentos:'recorrentes',dividas:'recorrentes'};
+  const visit=(v)=>{ const n=doc.querySelector(`.nav-item[data-view="${v}"]`); if(n){ n.click(); return; } if(GRP[v]){ doc.querySelector(`.nav-item[data-view="${GRP[v]}"]`).click(); const t=doc.querySelector(`.view.active .hub-tab[data-view="${v}"]`); if(t) t.click(); return; } const m=doc.querySelector(`.menu-item[data-view="${v}"]`); if(m) m.click(); };
   const checkView=(v,label)=>{ const el=doc.getElementById('view-'+v); const txt=(el?el.textContent:'').replace(/\s+/g,' ');
     if(!el||el.innerHTML.trim().length<80) problems.add(`[${label}] ${v}: tela vazia`);
     const m=txt.search(BAD); if(m>=0) problems.add(`[${label}] ${v}: texto suspeito "${txt.match(BAD)[0]}" → ...${txt.slice(Math.max(0,m-60),m+60)}...`); };
@@ -136,9 +137,9 @@ async function runVariant(variant,bundleText){
   } else { orc.semCartao=!doc.querySelector('#view-dashboard .bud-cr'); }
   info.orc=orc;
   // ---- Total da fatura no banco ----
-  const fat={}; visit('parcelamentos'); await wait(15);
-  const invCards=()=>[...doc.querySelectorAll('#view-parcelamentos .invoice-card')];
-  const closeBtn=doc.querySelector('#view-parcelamentos [data-inv-close]');
+  const fat={}; visit('faturas'); await wait(15);
+  const invCards=()=>[...doc.querySelectorAll('#view-faturas .invoice-card')];
+  const closeBtn=doc.querySelector('#view-faturas [data-inv-close]');
   if(variant==='normal' && closeBtn){
     closeBtn.click(); await wait(10);
     fat.campo=!!doc.querySelector('#modal-form [name="bankTotal"]'); fat.botao=/Confirmar fechamento/.test(doc.querySelector('#modal-form .btn.primary').textContent);
@@ -311,6 +312,27 @@ async function runVariant(variant,bundleText){
   const heroC=doc.querySelector('#view-dashboard .dash-hero [data-sub="visao"]'); if(heroC){ heroC.click(); await wait(25); dh.abreVisao=/Você pode gastar por dia/.test(flat(doc.getElementById('ob-body'))); }
   visit('dashboard'); await wait(15);
   const hc=doc.querySelector('#view-dashboard .dash-health'); if(hc){ hc.click(); await wait(25); dh.abreInd=doc.querySelectorAll('#report-body .ind-card').length===8; }
+  // ---- Casco: barra lateral, abas de grupo, barra inferior, menu da conta e menu "Mais" ----
+  const sh={}; const activeNav=()=>[...doc.querySelectorAll('.sidebar .nav-item.active')].map(e=>e.textContent.trim()).join('|'); const activeBB=()=>[...doc.querySelectorAll('.bottom-bar .bb-item.active')].map(e=>e.textContent.trim()).join('|'); const tabsNow=()=>[...doc.querySelectorAll('.view.active .hub-tab')].map(e=>e.textContent.trim()).join('|'); const tabOn=()=>(doc.querySelector('.view.active .hub-tab.active')||{textContent:''}).textContent.trim();
+  visit('dashboard'); await wait(15); sh.inicio=activeNav()==='Início' && tabsNow()==='' && activeBB()==='Início';
+  visit('lancamentos'); await wait(15); sh.lanc=activeNav()==='Lançamentos' && activeBB()==='Lançamentos' && tabsNow()==='';
+  visit('faturas'); await wait(15); sh.faturas=activeNav()==='Contas e cartões' && tabsNow()==='Contas|Cartões|Faturas' && tabOn()==='Faturas' && activeBB()==='Mais';
+  visit('contas'); await wait(15); sh.contas=activeNav()==='Contas e cartões' && tabOn()==='Contas';
+  visit('dividas'); await wait(15); sh.dividas=activeNav()==='Compromissos' && tabsNow()==='Recorrentes|Parcelamentos|Dívidas' && tabOn()==='Dívidas';
+  visit('parcelamentos'); await wait(15); sh.parc=activeNav()==='Compromissos' && /Parcelamentos/.test(flat(doc.querySelector('#view-parcelamentos h1'))) && !!doc.getElementById('btn-new-inst') && !doc.querySelector('#view-parcelamentos [data-inv-pay]');
+  visit('faturas'); await wait(15); sh.fat2=/Faturas/.test(flat(doc.querySelector('#view-faturas h1'))) && !doc.querySelector('#view-faturas #btn-new-inst');
+  visit('metas'); await wait(15); sh.metas=activeNav()==='Metas' && activeBB()==='Mais';
+  visit('configuracoes'); await wait(15); sh.conf=activeNav()==='' && activeBB()==='Mais' && doc.getElementById('view-configuracoes').classList.contains('active');
+  visit('dashboard'); await wait(15);
+  const menu=doc.getElementById('account-menu'); doc.getElementById('btn-account').click(); sh.menuAbre=!menu.hidden && menu.querySelectorAll('.menu-item').length===3 && doc.getElementById('btn-account').getAttribute('aria-expanded')==='true';
+  doc.body.click(); sh.menuFecha=menu.hidden; doc.getElementById('btn-account').click(); doc.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true})); sh.esc=menu.hidden;
+  const sheet=doc.getElementById('more-sheet'); doc.getElementById('btn-more').click(); sh.sheetAbre=sheet.classList.contains('open');
+  doc.querySelector('#more-sheet .menu-item[data-view="relatorios"]').click(); await wait(20); sh.sheetNav=!sheet.classList.contains('open') && doc.getElementById('view-relatorios').classList.contains('active') && activeBB()==='Mais';
+  visit('dashboard'); await wait(15); doc.getElementById('btn-account-m').click(); sh.avatarAbre=sheet.classList.contains('open'); doc.getElementById('ms-scrim').click(); sh.scrim=!sheet.classList.contains('open');
+  doc.getElementById('btn-quick-add-m').click(); await wait(10); sh.fab=!!doc.querySelector('.bb-add .quick-add-menu') && doc.querySelectorAll('.bb-add .quick-add-menu button').length===4; doc.body.click();
+  doc.getElementById('btn-quick-add').click(); await wait(10); sh.novo=!!doc.querySelector('.sb-new-wrap .quick-add-menu') && doc.querySelectorAll('.sb-new-wrap .quick-add-menu button').length===4; doc.body.click();
+  const em=doc.getElementById('sidebar-user').textContent; sh.conta=/@/.test(em) && doc.getElementById('ms-email').textContent===em && doc.getElementById('acc-avatar').textContent.length===1;
+  info.sh=sh;
   info.dh=dh;
   info.ed=ed;
   info.qa=qa;
@@ -366,7 +388,9 @@ async function main(){
     const h2=r.info.dh;
     const dhOk = h2.dia && /por dia|Sem margem/.test(h2.diaTxt) && h2.limpo && h2.abreVisao && (!h2.saude || (h2.tiles===4 && h2.abreInd)) && (v!=='normal' || h2.saude);
     if(!dhOk) console.log('    Dashboard inesperado:', JSON.stringify(h2));
-    const ok=r.errors.length===0 && r.problems.length===0 && r.temaTrocou && coerente && relOk && orcOk && fatOk && simOk && obOk && r.info.logo && metasOk && qaOk && edOk && dhOk;
+    const sh2=r.info.sh, shOk=Object.values(sh2).every(Boolean);
+    if(!shOk) console.log('    Casco inesperado:', JSON.stringify(sh2));
+    const ok=r.errors.length===0 && r.problems.length===0 && r.temaTrocou && coerente && relOk && orcOk && fatOk && simOk && obOk && r.info.logo && metasOk && qaOk && edOk && dhOk && shOk;
     console.log(`${ok?'PASSOU ':'FALHOU '} cenário "${v}": ${r.clicks} cliques nos 2 temas · abre em: Lançamentos=${r.info.lanc}, Relatórios=${r.info.rel}, Dashboard=${r.info.dash}`);
     r.errors.slice(0,10).forEach(e=>console.log('    erro:',e)); r.problems.slice(0,10).forEach(e=>console.log('    problema:',e));
     if(!coerente) console.log(`    período padrão inconsistente (esperado "${modo}" em todas as telas)`);

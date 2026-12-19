@@ -13,7 +13,7 @@ const used=[...new Set([...css.matchAll(/var\((--[\w-]+)/g)].map(m=>m[1]))];
 const inline=['--c'];   // definida em linha pelo JS (style="--c:...")
 ok('toda variável usada no CSS está definida ('+used.length+' variáveis)', used.every(u=>defined.has(u)||inline.includes(u)) || (console.log('   faltando:',used.filter(u=>!defined.has(u)&&!inline.includes(u))),false));
 const last=css.lastIndexOf(':root{\n  color-scheme:dark;'); const darkBlock=css.slice(last, css.indexOf('}',last)); 
-const li=css.indexOf(':root[data-theme="light"]{'); const lightBlock=css.slice(li, css.indexOf('}',li));
+const li=css.lastIndexOf(':root[data-theme="light"]{'); const lightBlock=css.slice(li, css.indexOf('}',li));
 const tok=b=>Object.fromEntries([...b.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(m=>[m[1],m[2].trim()]));
 const D=tok(darkBlock), L=tok(lightBlock);
 const must=['--line-strong','--bg','--surface','--panel','--panel-2','--panel-3','--input','--scrim','--line','--line-soft','--ink','--ink-soft','--ink-dim','--accent','--accent-hi','--on-accent','--pos','--neg','--warn','--accent-rgb','--pos-rgb','--neg-rgb','--warn-rgb','--ink-rgb','--shadow-rgb'];
@@ -28,12 +28,19 @@ for(const [name,T] of [['escuro',D],['claro',{...D,...L}]]){
   ok(`contraste do tema ${name}: texto, destaques, positivo/negativo e botão principal dentro do recomendado`, bad.length===0 || (console.log('   ',bad),false));
 }
 ok('o tema claro é claro de verdade (fundo e cartões claros, texto escuro)', lum(L['--bg'])>.85 && lum(L['--surface'])>.95 && lum(L['--ink'])<.05 && lum(D['--bg'])<.01);
-ok('LOGO em texto: duas ocorrências "KIVO" no HTML (barra e login), sem nenhuma imagem de logo, na fonte Poppins carregada pelo app', (html.match(/<span class="wordmark[^"]*"[^>]*>KIVO<\/span>/g)||[]).length===2 && !/<img[^>]*logo/i.test(html) && !/logo-wordmark/.test(html+css) && /family=Poppins:wght@700/.test(html));
+ok('LOGO em texto: três ocorrências "KIVO" no HTML (barra lateral, topo do celular e login), sem nenhuma imagem de logo, na fonte Poppins carregada pelo app', (html.match(/<span class="wordmark[^"]*"[^>]*>KIVO<\/span>/g)||[]).length===3 && !/<img[^>]*logo/i.test(html) && !/logo-wordmark/.test(html+css) && /family=Poppins:wght@700/.test(html));
 ok('a logo usa a cor do texto do tema (vale no escuro e no claro, sem filtro) e a fonte geométrica em negrito', /\.wordmark\{font-family:'Poppins'[^}]*font-weight:700[^}]*color:var\(--ink\)[^}]*\}/.test(css) && !/invert\(1\)/.test(css));
 ok('o Simulador dos Relatórios ocupa a largura toda (cartão sem largura máxima, formulário em grade)', /\.sim-card\{width:100%;max-width:none;\}/.test(css) && /\.sim-form\{display:grid/.test(css));
 // ===== index.html =====
-ok('index.html: script que define o tema ANTES do CSS (sem piscar) e cor da barra do navegador', html.indexOf('kivo-theme')>0 && html.indexOf('kivo-theme')<html.indexOf('/src/style.css') && /theme-color" content="#0C0C10"/.test(html));
-ok('index.html: botão de tema ao lado das configurações', html.indexOf('id="btn-theme"')>0 && html.indexOf('id="btn-theme"')<html.indexOf('data-view="configuracoes"'));
+ok('index.html: script que define o tema ANTES do CSS (sem piscar) e cor da barra do navegador', html.indexOf('kivo-theme')>0 && html.indexOf('kivo-theme')<html.indexOf('/src/style.css') && /theme-color" content="#111318"/.test(html));
+ok('index.html: botão de tema no menu da conta (computador) e no menu "Mais" (celular), os dois ligados ao mesmo comportamento', (html.match(/data-theme-toggle/g)||[]).length===2 && /id="btn-theme"/.test(html) && /id="btn-theme-m"/.test(html));
+ok('casco: UMA barra lateral com 7 itens (Início, Lançamentos, Contas e cartões, Orçamento, Compromissos, Metas, Relatórios) e nenhuma barra superior antiga', (()=>{ const d=new JSDOM(html).window.document; return [...d.querySelectorAll('.sidebar .nav-item')].map(e=>e.textContent.trim()).join('|')==='Início|Lançamentos|Contas e cartões|Orçamento|Compromissos|Metas|Relatórios' && !d.querySelector('.topbar, .topbar-nav'); })());
+ok('casco: barra inferior do celular com 5 posições (Início, Lançamentos, botão +, Orçamento, Mais) e o menu "Mais" com as seções restantes', (()=>{ const d=new JSDOM(html).window.document; const bb=[...d.querySelectorAll('.bottom-bar > *')]; const more=[...d.querySelectorAll('#more-sheet .menu-item')].map(e=>e.textContent.trim()); return bb.length===5 && !!d.querySelector('.bottom-bar #btn-quick-add-m') && ['Contas e cartões','Compromissos','Metas','Relatórios','Configurações'].every(x=>more.includes(x)); })());
+ok('casco: as telas do app existem (inclui Faturas e Parcelamentos separadas)', ['dashboard','contas','lancamentos','planejamento','cartao','faturas','parcelamentos','dividas','recorrentes','metas','relatorios','configuracoes'].every(v=>html.includes('id="view-'+v+'"')));
+ok('casco: até 900 px some a barra lateral e aparece a barra inferior; no computador a barra inferior não existe', /@media\(max-width:900px\)\{[^]*\.sidebar\{display:none;\}[^]*\.bottom-bar\{display:grid;/.test(css) && /\.mobile-top,\.bottom-bar,\.more-sheet\{display:none;\}/.test(css));
+const v2=css.slice(css.indexOf('DESIGN SYSTEM v2'));
+ok('rótulos em frase normal (sem caixa alta): título de cartão, cabeçalho de tabela, campo de formulário e título de seção', /\.stat-label\{[^}]*text-transform:none/.test(v2) && /th\{[^}]*text-transform:none/.test(v2) && /\.field label\{[^}]*text-transform:none/.test(v2) && /\.section-title h2\{[^}]*text-transform:none/.test(v2));
+ok('tipografia: dois papéis (títulos e números grandes em Bricolage Grotesque; texto e tabelas em IBM Plex Sans com números tabulares) e o index.html carrega as duas', /--font-display:'Bricolage Grotesque'/.test(v2) && /--font-ui:'IBM Plex Sans'/.test(v2) && /\.num\{font-family:var\(--font-ui\);font-variant-numeric:tabular-nums/.test(v2) && /family=Bricolage\+Grotesque/.test(html) && /family=IBM\+Plex\+Sans/.test(html) && !/Plus\+Jakarta|family=Sora/.test(html));
 const early=html.match(/<script>(\(function\(\)\{try\{var t=localStorage[\s\S]*?)<\/script>/)[1];
 function runEarly(saved,prefersLight,throws){ const d=new JSDOM('<html></html>',{runScripts:'outside-only'}); const w=d.window;
   Object.defineProperty(w,'localStorage',{value:{getItem:()=>{ if(throws) throw new Error('x'); return saved; }}});

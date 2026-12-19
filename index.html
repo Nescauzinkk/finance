@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Kivo — Controle Financeiro Pessoal</title>
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#0C0C10">
+<meta name="theme-color" content="#111318">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,7 +13,7 @@
 <link rel="icon" type="image/png" href="/favicon-32.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Poppins:wght@700&display=swap" rel="stylesheet">
 <script>(function(){try{var t=localStorage.getItem("kivo-theme");if(t!=="light"&&t!=="dark"){t=(window.matchMedia&&window.matchMedia("(prefers-color-scheme: light)").matches)?"light":"dark";}document.documentElement.setAttribute("data-theme",t);var m=document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');if(m)m.setAttribute("content",t==="light"?"default":"black-translucent");}catch(e){document.documentElement.setAttribute("data-theme","dark");}})();</script>
 <link rel="stylesheet" href="/src/style.css">
 </head>
@@ -39,47 +39,73 @@
 </div>
 
 <div class="app" id="app-root" style="display:none">
-  <header class="topbar">
-    <div class="topbar-top">
-      <div class="topbar-brand"><span class="wordmark topbar-wordmark" role="img" aria-label="Kivo">KIVO</span></div>
-      <div class="topbar-right">
-        <button class="btn primary" id="btn-quick-add" data-icon="plus"><span class="label">Novo</span></button>
-        <span id="sidebar-user" class="topbar-user"></span>
-        <button class="nav-item" id="btn-theme" title="Mudar para o tema claro" aria-label="Mudar para o tema claro"></button>
-        <button class="nav-item" data-view="configuracoes" data-icon="sliders" title="Configurações"></button>
-        <button class="nav-item" id="btn-logout" data-icon="logout"><span class="label">Sair</span></button>
-      </div>
-    </div>
-    <nav class="topbar-nav">
-      <button class="nav-item" data-view="dashboard" data-icon="dashboard"><span class="label">Dashboard</span></button>
-      <span class="nav-divider"></span>
-      <button class="nav-item" data-view="contas" data-icon="wallet"><span class="label">Contas</span></button>
+  <aside class="sidebar" aria-label="Menu principal">
+    <div class="sb-brand"><span class="wordmark sb-wordmark" role="img" aria-label="Kivo">KIVO</span></div>
+    <div class="sb-new-wrap"><button class="btn primary" id="btn-quick-add" data-icon="plus"><span class="label">Novo</span></button></div>
+    <nav class="sb-nav" aria-label="Seções">
+      <button class="nav-item" data-view="dashboard" data-icon="dashboard"><span class="label">Início</span></button>
       <button class="nav-item" data-view="lancamentos" data-icon="list"><span class="label">Lançamentos</span></button>
-      <button class="nav-item" data-view="cartao" data-icon="creditcard"><span class="label">Cartões</span></button>
-      <span class="nav-divider"></span>
+      <button class="nav-item" data-view="contas" data-group="contasCartoes" data-icon="wallet"><span class="label">Contas e cartões</span></button>
       <button class="nav-item" data-view="planejamento" data-icon="calendar"><span class="label">Orçamento</span></button>
-      <button class="nav-item" data-view="recorrentes" data-icon="repeat"><span class="label">Recorrentes</span></button>
-      <button class="nav-item" data-view="parcelamentos" data-icon="layers"><span class="label">Faturas</span></button>
-      <button class="nav-item" data-view="dividas" data-icon="trendingDown"><span class="label">Dívidas</span></button>
+      <button class="nav-item" data-view="recorrentes" data-group="compromissos" data-icon="repeat"><span class="label">Compromissos</span></button>
       <button class="nav-item" data-view="metas" data-icon="target"><span class="label">Metas</span></button>
-      <span class="nav-divider"></span>
       <button class="nav-item" data-view="relatorios" data-icon="barchart"><span class="label">Relatórios</span></button>
     </nav>
-  </header>
-  <main class="content">
-    <div id="view-dashboard" class="view"></div>
-    <div id="view-contas" class="view"></div>
-    <div id="view-lancamentos" class="view"></div>
-    <div id="view-planejamento" class="view"></div>
-    <div id="view-cartao" class="view"></div>
-    <div id="view-parcelamentos" class="view"></div>
-    <div id="view-dividas" class="view"></div>
-    <div id="view-recorrentes" class="view"></div>
-    <div id="view-metas" class="view"></div>
-    <div id="view-relatorios" class="view"></div>
-    <div id="view-configuracoes" class="view"></div>
-  </main>
-  <footer class="site-footer">© 2026 <strong>Aldo</strong>. Todos os direitos reservados. · Seus dados ficam salvos com segurança no Supabase.</footer>
+    <div class="sb-account">
+      <div class="account-menu" id="account-menu" hidden>
+        <button class="menu-item" data-view="configuracoes" data-icon="sliders"><span class="label">Configurações</span></button>
+        <button class="menu-item" id="btn-theme" data-theme-toggle></button>
+        <button class="menu-item danger" id="btn-logout" data-icon="logout"><span class="label">Sair</span></button>
+      </div>
+      <button class="account-btn" id="btn-account" aria-haspopup="menu" aria-expanded="false">
+        <span class="acc-avatar" id="acc-avatar">K</span>
+        <span class="acc-txt"><b id="acc-name">Minha conta</b><small id="sidebar-user"></small></span>
+      </button>
+    </div>
+  </aside>
+  <div class="main-col">
+    <header class="mobile-top">
+      <span class="wordmark sb-wordmark" role="img" aria-label="Kivo">KIVO</span>
+      <button class="acc-avatar" id="btn-account-m" aria-label="Conta e mais opções">K</button>
+    </header>
+    <main class="content">
+      <div id="view-dashboard" class="view"></div>
+      <div id="view-contas" class="view"></div>
+      <div id="view-lancamentos" class="view"></div>
+      <div id="view-planejamento" class="view"></div>
+      <div id="view-cartao" class="view"></div>
+      <div id="view-faturas" class="view"></div>
+      <div id="view-parcelamentos" class="view"></div>
+      <div id="view-dividas" class="view"></div>
+      <div id="view-recorrentes" class="view"></div>
+      <div id="view-metas" class="view"></div>
+      <div id="view-relatorios" class="view"></div>
+      <div id="view-configuracoes" class="view"></div>
+    </main>
+    <footer class="site-footer">© 2026 <strong>Aldo</strong>. Todos os direitos reservados. · Seus dados ficam salvos com segurança no Supabase.</footer>
+  </div>
+  <nav class="bottom-bar" aria-label="Menu principal">
+    <button class="bb-item" data-view="dashboard" data-icon="dashboard"><span>Início</span></button>
+    <button class="bb-item" data-view="lancamentos" data-icon="list"><span>Lançamentos</span></button>
+    <div class="bb-item bb-add"><button class="fab" id="btn-quick-add-m" data-icon="plus" aria-label="Novo lançamento"></button></div>
+    <button class="bb-item" data-view="planejamento" data-icon="calendar"><span>Orçamento</span></button>
+    <button class="bb-item" id="btn-more" data-icon="more" aria-haspopup="dialog"><span>Mais</span></button>
+  </nav>
+  <div class="more-sheet" id="more-sheet" role="dialog" aria-label="Mais opções">
+    <div class="ms-scrim" id="ms-scrim"></div>
+    <div class="ms-panel">
+      <div class="ms-handle"></div>
+      <div class="ms-user"><span class="acc-avatar" id="ms-avatar">K</span><span class="acc-txt"><b id="ms-name">Minha conta</b><small id="ms-email"></small></span></div>
+      <button class="menu-item" data-view="contas" data-icon="wallet"><span class="label">Contas e cartões</span></button>
+      <button class="menu-item" data-view="recorrentes" data-icon="repeat"><span class="label">Compromissos</span></button>
+      <button class="menu-item" data-view="metas" data-icon="target"><span class="label">Metas</span></button>
+      <button class="menu-item" data-view="relatorios" data-icon="barchart"><span class="label">Relatórios</span></button>
+      <div class="ms-sep"></div>
+      <button class="menu-item" data-view="configuracoes" data-icon="sliders"><span class="label">Configurações</span></button>
+      <button class="menu-item" id="btn-theme-m" data-theme-toggle></button>
+      <button class="menu-item danger" id="btn-logout-m" data-icon="logout"><span class="label">Sair</span></button>
+    </div>
+  </div>
 </div>
 <div id="modal-root"></div>
 <script type="module" src="/src/main.js"></script>
