@@ -26,6 +26,7 @@ npm test
 - **quick-add.test.js** testa o lançamento rápido: onde cada tipo de despesa vai parar (conta, cartão à vista, parcelado, todo mês), receita, transferência, validações e a dica do cartão.
 - **edit-entry.test.js** testa a edição de lançamentos no mesmo formato do "+ Novo": conversão do formulário, validações e o efeito de trocar conta/cartão, tipo e situação.
 - **indicators.test.js** testa os indicadores gerenciais (poupança, metas, compromissos, essenciais, reserva, endividamento, cartão, variação): contas, semáforos, casos sem dados e a tela.
+- **dash-home.test.js** testa o Dashboard: o teto por dia no cartão principal (em ciclo, mês e 30 dias, igual ao do Orçamento) e o cartão de saúde financeira.
 - **css-theme.test.js** confere o CSS e o `index.html`: variáveis definidas, nada do neon antigo,
   contraste de cores nos temas escuro e claro e o script que escolhe o tema antes de a página aparecer.
 

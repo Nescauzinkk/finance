@@ -261,6 +261,7 @@ async function runVariant(variant,bundleText){
     await pick(0); fillF({description:'ZZ parcelado',value:'300,00',how:'cartao',count:'3'}); qa.t3=await submitF();
   }
   await pick(0); fillF({description:'ZZ fixa',value:'20,00',repeat:'mensal'}); qa.t4=await submitF();
+  await pick(0); fillF({description:'ZZ assina',value:'30,00',repeat:'assinatura'}); qa.t4b=await submitF();
   await pick(1); fillF({description:'ZZ freela',value:'80,00'}); qa.t5=await submitF();
   await pick(1); fillF({description:'ZZ salario',value:'90,00',repeat:'mensal'}); qa.t6=await submitF();
   await pick(2); const toSel=doc.querySelector('#modal-form [name="toAccountId"]'); qa.contas=toSel.options.length;
@@ -271,7 +272,7 @@ async function runVariant(variant,bundleText){
   visit('lancamentos'); await wait(15); const tudo=doc.querySelector('#view-lancamentos .lp-btn[data-lpmode="tudo"]'); if(tudo){ tudo.click(); await wait(15); }
   const lt=flat(doc.getElementById('view-lancamentos')); qa.l1=/ZZ café/.test(lt); qa.l2=!temCartao || (/ZZ cartão/.test(lt)); qa.l5=/ZZ freela/.test(lt); qa.l7=toSel.options.length<2 || /ZZ transf/.test(lt);
   visit('parcelamentos'); await wait(15); qa.parcelado=!temCartao || /ZZ parcelado/.test(flat(doc.getElementById('view-parcelamentos')));
-  visit('recorrentes'); await wait(15); const rt=flat(doc.getElementById('view-recorrentes')); qa.fixa=/ZZ fixa/.test(rt); doc.querySelector('#view-recorrentes .subtab[data-rtab="receitas"]').click(); await wait(15); qa.salario=/ZZ salario/.test(flat(doc.getElementById('view-recorrentes')));
+  visit('recorrentes'); await wait(15); const rt=flat(doc.getElementById('view-recorrentes')); qa.fixa=/ZZ fixa/.test(rt); const rowA=[...doc.querySelectorAll('#view-recorrentes tbody tr')].find(tr=>/ZZ assina/.test(tr.textContent)); qa.assina=!!rowA && !!rowA.querySelector('.badge.gold'); const rowF=[...doc.querySelectorAll('#view-recorrentes tbody tr')].find(tr=>/ZZ fixa/.test(tr.textContent)); qa.fixaSemBadge=!!rowF && !rowF.querySelector('.badge.gold'); doc.querySelector('#view-recorrentes .subtab[data-rtab="receitas"]').click(); await wait(15); qa.salario=/ZZ salario/.test(flat(doc.getElementById('view-recorrentes')));
   doc.querySelector('#view-recorrentes .subtab[data-rtab="despesas"]').click(); await wait(15);
   visit('lancamentos'); await wait(15); doc.getElementById('btn-new-lanc').click(); await wait(10);
   qa.escolha=/O que você quer registrar/.test(flat(doc.getElementById('modal-root'))) && ['Despesa','Receita','Transferência','Guardar em meta'].every(t=>[...doc.querySelectorAll('#modal-root button')].some(b=>b.textContent.trim()===t)); closeModal();
@@ -301,6 +302,16 @@ async function runVariant(variant,bundleText){
   await goLanc(); const manyRows=[...doc.querySelectorAll('#view-lancamentos tbody tr')].slice(0,40);
   for(const tr of manyRows){ const b=tr.querySelector('[data-edit]'); if(!b) continue; b.click(); await wait(8); const mt=flat(doc.getElementById('modal-root'));
     if(/veio de uma conta fixa|parcela de um parcelamento|parcela de uma dívida|receita fixa/.test(mt) && doc.getElementById('modal-form')){ ed.gerado=!vis('type') && !vis('how') && /Mudar aqui altera só/.test(mt); closeModal(); break; } closeModal(); }
+  // ---- Dashboard: teto por dia e saúde financeira ----
+  const dh={};
+  visit('dashboard'); await wait(15);
+  const dday=doc.querySelector('#view-dashboard .dash-day'); dh.dia=!!dday; dh.diaTxt=dday? flat(dday) : '';
+  dh.saude=!!doc.querySelector('#view-dashboard .dash-health'); dh.tiles=doc.querySelectorAll('#view-dashboard .dash-health .dash-ind').length;
+  dh.limpo=!/NaN|undefined|Infinity/.test(doc.getElementById('view-dashboard').innerHTML);
+  const heroC=doc.querySelector('#view-dashboard .dash-hero [data-sub="visao"]'); if(heroC){ heroC.click(); await wait(25); dh.abreVisao=/Você pode gastar por dia/.test(flat(doc.getElementById('ob-body'))); }
+  visit('dashboard'); await wait(15);
+  const hc=doc.querySelector('#view-dashboard .dash-health'); if(hc){ hc.click(); await wait(25); dh.abreInd=doc.querySelectorAll('#report-body .ind-card').length===8; }
+  info.dh=dh;
   info.ed=ed;
   info.qa=qa;
   await pass('escuro');
@@ -345,14 +356,17 @@ async function main(){
     const metasOk = (v==='vazio' && mm.semMetas===true) || (mm.semMetas!==true && mm.campoConta && mm.opcoes>=2 && mm.toast && mm.conta && mm.meta && mm.desfez && mm.temResgate && mm.resgate && mm.historico);
     if(!metasOk) console.log('    Metas inesperado:', JSON.stringify(mm));
     const q2=r.info.qa;
-    const qaOk = q2.itens==='Despesa|Receita|Transferência|Guardar em meta' && q2.dicas && q2.conta && /Despesa registrada/.test(q2.t1) && /Despesa fixa criada/.test(q2.t4) && /Receita registrada/.test(q2.t5) && /Receita fixa criada/.test(q2.t6)
+    const qaOk = q2.itens==='Despesa|Receita|Transferência|Guardar em meta' && q2.dicas && q2.conta && /Despesa registrada/.test(q2.t1) && /Despesa fixa criada/.test(q2.t4) && /Assinatura criada/.test(q2.t4b) && q2.assina && q2.fixaSemBadge && /Receita registrada/.test(q2.t5) && /Receita fixa criada/.test(q2.t6)
       && (!q2.temCartao || (q2.cartao && q2.dica && q2.mensal && /Compra no cartão registrada/.test(q2.t2) && /parcelada em 3x/.test(q2.t3)))
       && (q2.contas<2 || /Transferência registrada/.test(q2.t7)) && q2.meta && q2.l1 && q2.l2 && q2.l5 && q2.l7 && q2.parcelado && q2.fixa && q2.salario && q2.escolha && q2.nova && q2.escolhaDia;
     if(!qaOk) console.log('    Lançamento rápido inesperado:', JSON.stringify(q2));
     const e2=r.info.ed;
     const edOk = e2.titulo && e2.valores && e2.conta && e2.transf && /Lançamento atualizado/.test(e2.toast) && e2.nome && (!q2.temCartao || e2.cartao) && (e2.erroToast===undefined || (/precisam ser diferentes/.test(e2.erroToast) && e2.reabriu)) && e2.gerado!==false;
     if(!edOk) console.log('    Editar lançamento inesperado:', JSON.stringify(e2));
-    const ok=r.errors.length===0 && r.problems.length===0 && r.temaTrocou && coerente && relOk && orcOk && fatOk && simOk && obOk && r.info.logo && metasOk && qaOk && edOk;
+    const h2=r.info.dh;
+    const dhOk = h2.dia && /por dia|Sem margem/.test(h2.diaTxt) && h2.limpo && h2.abreVisao && (!h2.saude || (h2.tiles===4 && h2.abreInd)) && (v!=='normal' || h2.saude);
+    if(!dhOk) console.log('    Dashboard inesperado:', JSON.stringify(h2));
+    const ok=r.errors.length===0 && r.problems.length===0 && r.temaTrocou && coerente && relOk && orcOk && fatOk && simOk && obOk && r.info.logo && metasOk && qaOk && edOk && dhOk;
     console.log(`${ok?'PASSOU ':'FALHOU '} cenário "${v}": ${r.clicks} cliques nos 2 temas · abre em: Lançamentos=${r.info.lanc}, Relatórios=${r.info.rel}, Dashboard=${r.info.dash}`);
     r.errors.slice(0,10).forEach(e=>console.log('    erro:',e)); r.problems.slice(0,10).forEach(e=>console.log('    problema:',e));
     if(!coerente) console.log(`    período padrão inconsistente (esperado "${modo}" em todas as telas)`);

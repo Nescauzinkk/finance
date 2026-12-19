@@ -1847,10 +1847,15 @@ function manualCashSpent(from, to){
   // gasto do dia a dia que já saiu da conta (lançamento manual, pago, fora do cartão)
   return rnd2(state.transactions.filter(t=>t.type==='despesa' && t.source==='manual' && !t.cardId && t.status==='pago').reduce((a,t)=>{ const d = cashDate(t); return (d>=from && d<=to)? a+(Number(t.value)||0) : a; },0));
 }
-function allowanceInfo(){
+function allowancePeriod(per){
+  // adapta o período do Dashboard (ciclo, mês ou próximos 30 dias) ao formato do teto diário
+  const today = todayISO(), total = daysBetween(per.from,per.to)+1;
+  return {from:per.from, to:per.to, mode:per.mode, label:per.label, daysTotal:total, daysLeft:Math.max(1, daysBetween(today,per.to)+1), dayIndex:Math.min(total, Math.max(1, daysBetween(per.from,today)+1))};
+}
+function allowanceInfo(p, mPre){
   // teto diário = o que sobra livre (saldo − o que ainda vence − reservas) ÷ dias que faltam, hoje incluído. Recalcula sozinho a cada gasto.
-  const today = todayISO(), per = budgetPeriod();
-  const m = dashMetrics({from:per.from, to:per.to, mode:'ciclo', label:per.label, daysLeft:per.daysLeft});
+  const today = todayISO(), per = p || budgetPeriod();
+  const m = mPre || dashMetrics({from:per.from, to:per.to, mode:per.mode || 'ciclo', label:per.label, daysLeft:per.daysLeft});
   const spentToday = manualCashSpent(today,today);
   const cardToday = rnd2(state.transactions.filter(t=>t.type==='despesa' && t.cardId && t.source==='manual' && t.purchaseDate===today).reduce((a,t)=>a+(Number(t.value)||0),0));
   const perDay = rnd2(m.livre/per.daysLeft);
@@ -2153,14 +2158,16 @@ RENDERERS.dashboard = function(){
   const pct = (done,plan)=>plan>0? Math.min(100, done/plan*100).toFixed(0) : 0;
   const accNames = state.accounts.filter(a=>a.status!=='inativa').map(a=>a.name);
   const sobra = rnd2(s.plannedReceitas-s.plannedDespesas);
+  const al = allowanceInfo(allowancePeriod(per), m), ind = indicatorsFor(0);
   $('#view-dashboard').innerHTML = `
     ${dashboardHeader(per)}
     ${firstStepsCard()}
 
     <div class="dash-grid dash-hero">
-      <div class="card clickable ${m.livre>=0? 'dash-ok' : 'dash-bad'}" data-goto="planejamento">
+      <div class="card clickable ${m.livre>=0? 'dash-ok' : 'dash-bad'}" data-goto="planejamento" data-sub="visao">
         <div class="stat-label">Posso gastar até ${fmtDM(per.to)}</div>
         <div class="dash-big ${m.livre>=0? 'pos' : 'neg'} num">${fmtCurrency(m.livre)}</div>
+        ${dashDayLineHtml(al, per, m)}
         <div class="dash-note">Saldo das contas (${fmtCurrency(m.saldo)}) menos o que ainda vence até lá (${fmtCurrency(m.aPagar)})${m.reservas>0? ` e as reservas de metas (${fmtCurrency(m.reservas)})` : ''}.</div>
         ${m.aReceber>0? `<div class="dash-note">Se os ${fmtCurrency(m.aReceber)} a receber chegarem, o saldo termina em ${fmtCurrency(m.fimProjetado)}.</div>` : ''}
         ${m.atrasado>0? `<div class="dash-note" style="color:var(--red)">Não conta ${fmtCurrency(m.atrasado)} em contas atrasadas. Confirme se já foram pagas.</div>` : ''}
@@ -2189,6 +2196,8 @@ RENDERERS.dashboard = function(){
         <div class="dash-note">Dívidas ${fmtCurrency(pat.dividas)} · parcelas ${fmtCurrency(pat.parcelas)}${pat.meses>0? ` · cerca de ${pat.meses.toFixed(1).replace('.',',')} mês(es) da renda do período` : ''}.</div>
       </div>
     </div>
+
+    ${dashHealthHtml(ind)}
 
     <div class="dash-grid dash-2">
       <div class="card dash-chart">
@@ -2235,6 +2244,29 @@ RENDERERS.dashboard = function(){
   const dcw = $('#view-dashboard .dc-wrap'); if(dcw) wireDashChart(dcw, pts);
   wireSimButtons();
 };
+function dashDayLineHtml(al, per, m){
+  // o teto por dia logo abaixo do "posso gastar": quanto pode por dia, quanto ainda pode hoje e se o ritmo recente estoura o período
+  const ds = (n)=>`${n} dia${n===1? '' : 's'}`;
+  if(m.livre<=0) return `<div class="dash-day"><div class="dash-day-main neg">Sem margem para gastar até ${fmtDM(per.to)}.</div></div>`;
+  const over = al.leftToday<0, used = al.perDayStart>0? Math.min(100, Math.round(al.spentToday/al.perDayStart*100)) : 0;
+  return `<div class="dash-day">
+    <div class="dash-day-main"><b class="num pos">${fmtCurrency(al.perDay)}</b> por dia <span class="dash-day-sub">(${fmtCurrency(m.livre)} ÷ ${ds(al.per.daysLeft)}, hoje incluído)</span></div>
+    <div class="dash-bar dash-day-bar"><i style="width:${used}%;background:${over? 'var(--neg)' : 'var(--pos)'}"></i></div>
+    <div class="dash-day-today">${over? `Hoje: <b class="neg num">${fmtCurrency(-al.leftToday)}</b> acima do teto` : `Hoje: ainda pode gastar <b class="pos num">${fmtCurrency(al.leftToday)}</b>`}${al.spentToday>0? ` · gasto ${fmtCurrency(al.spentToday)} de ${fmtCurrency(al.perDayStart)}` : ''}</div>
+    ${al.runoutDate? `<div class="dash-day-warn">No ritmo dos últimos 7 dias, o livre acaba em <b>${fmtDM(al.runoutDate)}</b>.</div>` : ''}
+  </div>`;
+}
+function dashHealthHtml(ind){
+  if(ind.sem===ind.list.length) return '';   // ainda sem dados: não mostra um cartão vazio
+  const get = (k)=>ind.list.find(i=>i.key===k), tiles = ['poupanca','compromissos','reserva'].map(get);
+  tiles.push((ind.worst && !tiles.includes(ind.worst))? ind.worst : get('endividamento'));
+  const badge = {verde:['green','No caminho'], amarelo:['gold','Atenção'], vermelho:['rust','Crítico'], sem:['grey','Sem dados']}, un = hasCycles()? 'ciclo' : 'mês';
+  return `<div class="dash-grid dash-health-wrap"><div class="card clickable dash-health" data-goto="relatorios" data-sub="indicadores">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap"><div class="stat-label">Saúde financeira · ${un} atual</div><span class="dash-note" style="margin:0">${ind.verde} de ${ind.list.length} indicadores no caminho · ver todos</span></div>
+    <div class="dash-health-grid">${tiles.map(it=>`<div class="dash-ind ind-${it.status}"><div class="stat-label">${escapeHtml(it.label)}</div><div class="dash-ind-v num">${escapeHtml(it.display)}</div><span class="badge ${badge[it.status][0]}">${badge[it.status][1]}</span></div>`).join('')}</div>
+    ${ind.worst? `<div class="dash-note">Comece por aqui: <b>${escapeHtml(ind.worst.label)}</b>. ${escapeHtml(ind.worst.tip)}</div>` : ''}
+  </div></div>`;
+}
 function renderUpcomingList(items, startingBalance){
   if(!items.length) return `<div class="empty-state">${icon('calendar',28)}<strong>Nada por vir</strong><span>Nenhum lançamento pendente nesse período.</span></div>`;
   let running = Number(startingBalance)||0;
@@ -4199,10 +4231,11 @@ function saveNewExpense(v){
   if(!name) return {ok:false, error:'Diga o que foi essa despesa.'};
   if(!(value>0)) return {ok:false, error:'Informe o valor da despesa.'};
   if(how==='cartao' && !state.cards.some(c=>c.id===v.cardId)) return {ok:false, error:'Escolha o cartão.'};
-  if(v.repeat==='mensal'){
-    const rec = {id:uid(), name, category, value, day:parseInt(date.slice(8,10),10), startDate:date, status:'ativa', paymentMethod: how==='cartao'? 'Crédito' : (v.paymentMethod||'PIX'), cardId: how==='cartao'? v.cardId : '', accountId, isSubscription:false, note:''};
+  if(v.repeat==='mensal' || v.repeat==='assinatura'){
+    const sub = v.repeat==='assinatura';
+    const rec = {id:uid(), name, category, value, day:parseInt(date.slice(8,10),10), startDate:date, status:'ativa', paymentMethod: how==='cartao'? 'Crédito' : (v.paymentMethod||'PIX'), cardId: how==='cartao'? v.cardId : '', accountId, isSubscription:sub, note:''};
     state.recurring.push(rec); materializeAll(); saveState(); renderAll();
-    return {ok:true, kind:'recorrente', rec, message:`Despesa fixa criada: ${fmtCurrency(value)} todo dia ${rec.day}.`};
+    return {ok:true, kind:'recorrente', rec, message: sub? `Assinatura criada: ${fmtCurrency(value)} todo dia ${rec.day}.` : `Despesa fixa criada: ${fmtCurrency(value)} todo dia ${rec.day}.`};
   }
   if(how==='cartao' && count>1){
     const inst = createCardPurchase({name, category, cardId:v.cardId, totalValue:value, count, purchaseDate:date, alreadyPaid:''});
@@ -4219,7 +4252,7 @@ function saveNewIncome(v){
   if(!name) return {ok:false, error:'Diga o que foi essa receita.'};
   if(!(value>0)) return {ok:false, error:'Informe o valor da receita.'};
   if(v.repeat==='mensal'){
-    const inc = {id:uid(), name, type:'Outros', category, value, frequency:'mensal', startDate:date, day:parseInt(date.slice(8,10),10), accountId, paymentMethod:'PIX', status:'ativa', note:''};
+    const inc = {id:uid(), name, type:'fixa', category, value, frequency:'mensal', startDate:date, day:parseInt(date.slice(8,10),10), accountId, paymentMethod:'PIX', status:'ativa', note:''};
     state.incomes.push(inc); materializeAll(); saveState(); renderAll();
     return {ok:true, kind:'recorrente', inc, message:`Receita fixa criada: ${fmtCurrency(value)} todo dia ${inc.day}.`};
   }
@@ -4249,7 +4282,7 @@ function openNewExpense(opts){
       {row:[{name:'accountId', label:'De qual conta sai?', type:'select', options:accountOptions()}, {name:'paymentMethod', label:'Forma', type:'select', options:methods}]},
       {row:[{name:'cardId', label:'Cartão', type:'select', options:state.cards.map(c=>({value:c.id,label:c.name}))}, {name:'count', label:'Parcelas (1 = à vista no cartão)', type:'number'}]},
       {name:'cardHint', type:'note', html:'<span id="ne-hint"></span>'},
-      {row:[{name:'date', label:'Data', type:'date', required:true}, {name:'repeat', label:'Quantas vezes?', type:'select', options:[{value:'nao',label:'Só esta vez'},{value:'mensal',label:'Todo mês (conta fixa ou assinatura)'}]}]},
+      {row:[{name:'date', label:'Data', type:'date', required:true}, {name:'repeat', label:'Quantas vezes?', type:'select', options:[{value:'nao',label:'Só esta vez'},{value:'mensal',label:'Todo mês (conta fixa)'},{value:'assinatura',label:'Todo mês (assinatura)'}]}]},
       {name:'status', label:'Situação', type:'select', options:[{value:'pago',label:'Já paguei'},{value:'pendente',label:'Ainda vou pagar'}]}
     ],
     submitLabel:'Salvar despesa',
@@ -4260,11 +4293,11 @@ function openNewExpense(opts){
   const lab = (n,t)=>{ const l = box(n).querySelector('label'); if(l) l.textContent = t; };
   let statusTouched = false; f('status').addEventListener('change',()=>{ statusTouched = true; });
   const sync = ()=>{
-    const card = f('how').value==='cartao', rep = f('repeat').value==='mensal';
+    const card = f('how').value==='cartao', rep = f('repeat').value!=='nao';
     show('accountId',!card); show('paymentMethod',!card); show('cardId',card); show('count',card && !rep); show('status',!card && !rep);
     lab('date', rep? 'Primeira cobrança' : card? 'Data da compra' : 'Data');
     const el = document.getElementById('ne-hint');
-    if(el){ const txt = card? cardHintText(f('cardId').value, f('date').value, f('count').value, parseCurrencyValue(f('value').value), f('repeat').value) : ''; el.textContent = txt; el.parentElement.style.display = txt? '' : 'none'; }
+    if(el){ const txt = card? cardHintText(f('cardId').value, f('date').value, f('count').value, parseCurrencyValue(f('value').value), rep? 'mensal' : 'nao') : ''; el.textContent = txt; el.parentElement.style.display = txt? '' : 'none'; }
   };
   ['how','repeat','cardId'].forEach(n=>f(n).addEventListener('change',sync));
   ['count','value'].forEach(n=>{ f(n).addEventListener('input',sync); f(n).addEventListener('change',sync); });

@@ -846,3 +846,18 @@ b.pos,b.neg,td.pos,td.neg{font-weight:700;}
 .ind-formula{margin-top:auto;border-top:1px solid var(--line-soft);padding-top:8px;font-size:12.5px;color:var(--ink-soft);}
 .ind-formula summary{cursor:pointer;font-weight:600;list-style:none;} .ind-formula summary::-webkit-details-marker{display:none;}
 .ind-formula[open] summary{color:var(--ink);margin-bottom:4px;} .ind-tip{margin-top:6px;color:var(--ink);}
+
+/* ---------- Dashboard: teto por dia e saúde financeira ---------- */
+.dash-day{margin-top:12px;padding-top:12px;border-top:1px solid var(--line-soft);}
+.dash-day-main{font-size:15px;}
+.dash-day-main b{font-family:'Sora',sans-serif;font-size:20px;}
+.dash-day-sub{font-size:12px;color:var(--ink-soft);}
+.dash-day-bar{margin:8px 0 6px;}
+.dash-day-today{font-size:13px;}
+.dash-day-warn{font-size:12.5px;color:var(--neg);margin-top:6px;}
+.dash-health-wrap{grid-template-columns:1fr !important;}
+.dash-health-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:12px;}
+.dash-ind{border-left:3px solid var(--line-strong);padding:2px 0 2px 12px;display:flex;flex-direction:column;gap:4px;align-items:flex-start;}
+.dash-ind.ind-verde{border-left-color:var(--pos);} .dash-ind.ind-amarelo{border-left-color:var(--warn);} .dash-ind.ind-vermelho{border-left-color:var(--neg);}
+.dash-ind-v{font-family:'Sora',sans-serif;font-weight:700;font-size:22px;line-height:1.1;}
+.dash-ind.ind-verde .dash-ind-v{color:var(--pos);} .dash-ind.ind-amarelo .dash-ind-v{color:var(--warn);} .dash-ind.ind-vermelho .dash-ind-v{color:var(--neg);}
