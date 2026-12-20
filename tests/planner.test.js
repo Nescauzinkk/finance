@@ -49,6 +49,10 @@ const tall=[...downs].sort((a,b)=>b.getAttribute('height')-a.getAttribute('heigh
 ok('a maior queda (11/11, −R$ 1.240) é a barra mais alta e fica na posição do dia 11/11; barras de dias futuros ficam mais claras', Math.abs(+tall.getAttribute('x')-(22/30*640-13.2/2))<0.3 && [...doc.querySelectorAll('.dc-strip rect')].every(r=>r.classList.contains('dc-bar-fut')));
 ok('o gráfico fica mais alto para caber a faixa (viewBox 640×298), marca o dia selecionado (10/11) e não quebra', /viewBox="0 0 640 298"/.test(svg) && /data-h="298"/.test(svg) && !!doc.querySelector('.dc-sel') && !/NaN|undefined|Infinity/.test(svg));
 ok('sem as opções, o gráfico é o de antes (sem faixa e sem marca)', (()=>{ const plain=ctx.dashChartSvg(mkpts()); return !/dc-strip/.test(plain) && !/dc-sel/.test(plain) && /viewBox="0 0 640 214"/.test(plain); })());
+// ===== gráfico em tela estreita =====
+const wide=nm(ctx.dashChartSvg(mkpts())), narrow=nm(ctx.dashChartSvg(mkpts(),{width:340}));
+ok('gráfico estreito (340 px): continua com o rótulo de "hoje", mas sem "entra …" e "menor saldo …", que se atropelariam; o gráfico largo mantém os três', /hoje · /.test(narrow) && !/entra R\$/.test(narrow) && !/menor saldo ·/.test(narrow) && /entra R\$/.test(wide) && /menor saldo ·/.test(wide) && /viewBox="0 0 340 /.test(narrow) && /viewBox="0 0 640 /.test(wide));
+ok('gráfico estreito mantém o ponto do menor saldo e a descrição para leitores de tela (os valores não se perdem)', /dc-min/.test(narrow) && /menor saldo/.test(narrow.match(/aria-label="[^"]*"/)[0]));
 // ===== clicar no gráfico leva ao dia =====
 const dom=new JSDOM('<div id="wrap" class="dc-wrap"></div>'); const w=dom.window, d2=w.document;
 d2.getElementById('wrap').innerHTML=ctx.dashChartSvg(vp,{variation:true})+'<div class="dc-tip" hidden></div>';

@@ -10,7 +10,9 @@ ok('sem desfoque (blur) em nenhum painel, sem brilho em texto e sem sombra lumin
 ok('sem manchas de fundo animadas (body::before/::after escondidos) e sem foto de fundo no login', /body::before,body::after\{display:none !important;\}/.test(css) && /\.auth-screen\{background:var\(--bg\);\}/.test(css));
 const defined=new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map(m=>m[1]));
 const used=[...new Set([...css.matchAll(/var\((--[\w-]+)/g)].map(m=>m[1]))];
-const inline=['--c'];   // definida em linha pelo JS (style="--c:...")
+const inline=['--c','--n','--h','--hb','--i'];   // definidas em linha pelo JS (style="--c:..."; régua: --n colunas, --h/--hb alturas, --i posição)
+ok('régua do ciclo: grade de colunas iguais (uma por dia), barras verdes/vermelhas, linha do teto tracejada e animação que respeita "reduzir movimento"', /\.rg-plot\{[^}]*grid-template-columns:repeat\(var\(--n\),minmax\(0,1fr\)\)/.test(css) && /\.rg-day\.in \.rg-bar\{background:var\(--pos\)/.test(css) && /\.rg-day\.over \.rg-bar\{background:var\(--neg\)/.test(css) && /\.rg-ceiling\{[^}]*border-top:1px dashed/.test(css) && /@media\(prefers-reduced-motion:reduce\)\{ \.rg-animate \.rg-bar\{animation:none;\} \}/.test(css));
+ok('Início: as três cifras viram uma coluna no celular e o Panorama usa seta que gira (sem imagem)', /@media\(max-width:700px\)\{[^]*\.dash-figs\{grid-template-columns:1fr;/.test(css) && /\.dash-panorama\[open\] > summary::after\{transform:rotate\(-135deg\)/.test(css));
 ok('toda variável usada no CSS está definida ('+used.length+' variáveis)', used.every(u=>defined.has(u)||inline.includes(u)) || (console.log('   faltando:',used.filter(u=>!defined.has(u)&&!inline.includes(u))),false));
 const last=css.lastIndexOf(':root{\n  color-scheme:dark;'); const darkBlock=css.slice(last, css.indexOf('}',last)); 
 const li=css.lastIndexOf(':root[data-theme="light"]{'); const lightBlock=css.slice(li, css.indexOf('}',li));

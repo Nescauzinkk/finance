@@ -128,12 +128,12 @@ async function runVariant(variant,bundleText){
   visit('dashboard'); await wait(15);
   if(variant==='normal'){
     orc.linha=flat(rowOf('Alimentação')||null) || (visit('relatorios'), '');
-    orc.dashCard=flat(doc.querySelector('#view-dashboard .bud-cr')); orc.alerta=flat(doc.querySelector('#view-dashboard .dash-alerts'));
+    orc.dashCard=flat(doc.querySelector('#view-dashboard .bud-cr')); orc.alerta=flat(doc.querySelector('#view-dashboard .dash-attn'));
     const link=doc.querySelector('#view-dashboard a[data-sub="limites"]'); if(link){ link.click(); await wait(15); orc.viaLink=!!doc.querySelector('#ob-cycle'); }
     orc.linha=flat(rowOf('Alimentação','#ob-body'));
     const inp=doc.querySelector('#ob-body input.bud-limit[data-cat="Alimentação"]'); inp.value='1000,00'; inp.dispatchEvent(new w.Event('change')); await wait(15);
     orc.depois=flat(rowOf('Alimentação','#ob-body'));
-    visit('dashboard'); await wait(15); orc.alertaDepois=flat(doc.querySelector('#view-dashboard .dash-alerts')); orc.cartaoDepois=[...doc.querySelectorAll('#view-dashboard .bud-cr .dash-cat')].map(e=>e.textContent).join();
+    visit('dashboard'); await wait(15); orc.alertaDepois=flat(doc.querySelector('#view-dashboard .dash-attn')); orc.cartaoDepois=[...doc.querySelectorAll('#view-dashboard .bud-cr .dash-cat')].map(e=>e.textContent).join();
   } else { orc.semCartao=!doc.querySelector('#view-dashboard .bud-cr'); }
   info.orc=orc;
   // ---- Total da fatura no banco ----
@@ -216,7 +216,7 @@ async function runVariant(variant,bundleText){
   info.ob=obx;
   // ---- Metas: o aporte sai de uma conta ----
   const mt={}, num=(t)=>parseFloat(String(t).replace(/[^\d,\-]/g,'').replace(',','.'));
-  const saldoDash=async()=>{ visit('dashboard'); await wait(15); return num(flat(doc.querySelectorAll('#view-dashboard .dash-mid')[0])); };
+  const saldoDash=async()=>{ visit('dashboard'); await wait(15); return num(flat(doc.querySelector('#view-dashboard .dash-fig .df-val'))); };
   const valorMeta=async()=>{ visit('metas'); await wait(15); return num(flat(doc.querySelector('#view-metas .stat-value')).split('/')[0]); };
   const confirmaSeAparecer=async()=>{ const ok=doc.getElementById('m-ok'); if(ok){ ok.click(); await wait(20); } };
   visit('metas'); await wait(15);
@@ -306,12 +306,12 @@ async function runVariant(variant,bundleText){
   // ---- Dashboard: teto por dia e saúde financeira ----
   const dh={};
   visit('dashboard'); await wait(15);
-  const dday=doc.querySelector('#view-dashboard .dash-day'); dh.dia=!!dday; dh.diaTxt=dday? flat(dday) : '';
-  dh.saude=!!doc.querySelector('#view-dashboard .dash-health'); dh.tiles=doc.querySelectorAll('#view-dashboard .dash-health .dash-ind').length;
+  const dday=doc.querySelector('#view-dashboard .today-head'); dh.dia=!!dday; dh.diaTxt=dday? flat(dday) : '';
+  dh.saude=!!doc.querySelector('#view-dashboard .dp-health'); dh.tiles=doc.querySelectorAll('#view-dashboard .dp-health .dash-ind').length;
   dh.limpo=!/NaN|undefined|Infinity/.test(doc.getElementById('view-dashboard').innerHTML);
-  const heroC=doc.querySelector('#view-dashboard .dash-hero [data-sub="visao"]'); if(heroC){ heroC.click(); await wait(25); dh.abreVisao=/Você pode gastar por dia/.test(flat(doc.getElementById('ob-body'))); }
+  const heroC=doc.querySelector('#view-dashboard .dash-today [data-sub="visao"]'); if(heroC){ heroC.click(); await wait(25); dh.abreVisao=/Você pode gastar por dia/.test(flat(doc.getElementById('ob-body'))); }
   visit('dashboard'); await wait(15);
-  const hc=doc.querySelector('#view-dashboard .dash-health'); if(hc){ hc.click(); await wait(25); dh.abreInd=doc.querySelectorAll('#report-body .ind-card').length===8; }
+  const hc=doc.querySelector('#view-dashboard .dp-health'); if(hc){ hc.click(); await wait(25); dh.abreInd=doc.querySelectorAll('#report-body .ind-card').length===8; }
   // ---- Casco: barra lateral, abas de grupo, barra inferior, menu da conta e menu "Mais" ----
   const sh={}; const activeNav=()=>[...doc.querySelectorAll('.sidebar .nav-item.active')].map(e=>e.textContent.trim()).join('|'); const activeBB=()=>[...doc.querySelectorAll('.bottom-bar .bb-item.active')].map(e=>e.textContent.trim()).join('|'); const tabsNow=()=>[...doc.querySelectorAll('.view.active .hub-tab')].map(e=>e.textContent.trim()).join('|'); const tabOn=()=>(doc.querySelector('.view.active .hub-tab.active')||{textContent:''}).textContent.trim();
   visit('dashboard'); await wait(15); sh.inicio=activeNav()==='Início' && tabsNow()==='' && activeBB()==='Início';
@@ -333,6 +333,24 @@ async function runVariant(variant,bundleText){
   doc.getElementById('btn-quick-add').click(); await wait(10); sh.novo=!!doc.querySelector('.sb-new-wrap .quick-add-menu') && doc.querySelectorAll('.sb-new-wrap .quick-add-menu button').length===4; doc.body.click();
   const em=doc.getElementById('sidebar-user').textContent; sh.conta=/@/.test(em) && doc.getElementById('ms-email').textContent===em && doc.getElementById('acc-avatar').textContent.length===1;
   info.sh=sh;
+  // ---- Início (fase 2): régua do ciclo, menu Simular, Panorama e blocos removidos ----
+  const rgx={}; visit('dashboard'); await wait(20);
+  const cols=[...doc.querySelectorAll('#view-dashboard .rg-day')]; rgx.colunas=cols.length; rgx.hoje=cols.filter(c=>c.getAttribute('aria-current')==='date').length===1; rgx.rotulos=cols.every(c=>c.getAttribute('aria-label'));
+  rgx.eixo=/hoje/.test(flat(doc.querySelector('#view-dashboard .rg-axis'))); rgx.resumo=/Régua do ciclo: \d+ dias/.test(doc.querySelector('#view-dashboard .rg').getAttribute('aria-label'));
+  const past=cols.find(c=>c.classList.contains('past') && !c.classList.contains('today')) || cols[0]; const pastIdx=cols.indexOf(past);
+  past.dispatchEvent(new w.MouseEvent('click',{bubbles:true})); await wait(25);
+  rgx.abreDia=doc.getElementById('view-planejamento').classList.contains('active') && /Dia a dia/.test(flat(doc.querySelector('#view-planejamento .ob-tab.active'))) && /\d{1,2} de /.test(flat(doc.querySelector('#view-planejamento .month-label')));
+  visit('dashboard'); await wait(20);
+  const smb=doc.getElementById('btn-sim-menu'), smm=doc.querySelector('#view-dashboard .sim-menu'); rgx.menuFechado=smm.hidden===true; smb.click(); rgx.menuAbre=smm.hidden===false && smb.getAttribute('aria-expanded')==='true' && smm.querySelectorAll('.menu-item').length===2; doc.body.click(); rgx.menuFecha=smm.hidden===true;
+  smb.click(); doc.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true})); rgx.menuEsc=smm.hidden===true;
+  const pan=doc.getElementById('dash-panorama'); rgx.panorama=!!pan && !!pan.querySelector('.dp-two') && !!pan.querySelector('.dp-health') && pan.open===true;
+  pan.open=false; pan.dispatchEvent(new w.Event('toggle')); rgx.salva=w.localStorage.getItem('kivo-panorama')==='0'; visit('lancamentos'); await wait(10); visit('dashboard'); await wait(20); rgx.lembra=doc.getElementById('dash-panorama').open===false;
+  doc.getElementById('dash-panorama').open=true; doc.getElementById('dash-panorama').dispatchEvent(new w.Event('toggle')); w.localStorage.removeItem('kivo-panorama');
+  const dtxt=flat(doc.getElementById('view-dashboard')); rgx.removidos=!/Para onde vai o dinheiro/.test(dtxt) && !/Entradas e saídas do período/.test(dtxt) && !doc.querySelector('#view-dashboard .dash-hero');
+  rgx.zonas=!!doc.querySelector('#view-dashboard .dash-today') && !!doc.querySelector('#view-dashboard .dash-figs') && (!!doc.querySelector('#view-dashboard .dash-attn') || !!doc.querySelector('#view-dashboard .dash-ok-line')) && !!doc.querySelector('#view-dashboard .dash-chart') && doc.querySelectorAll('#view-dashboard .dash-2b > .card').length===2;
+  rgx.figuras=doc.querySelectorAll('#view-dashboard .dash-fig').length===3;
+  const chip=[...doc.querySelectorAll('#view-dashboard .dash-chip')].find(c=>c.dataset.dmode==='30d'); if(chip){ chip.click(); await wait(20); rgx.trinta=doc.querySelectorAll('#view-dashboard .rg-day').length===30; const back=[...doc.querySelectorAll('#view-dashboard .dash-chip')].find(c=>c.dataset.dmode!=='30d'); if(back){ back.click(); await wait(20); } }
+  info.rgx=rgx;
   info.dh=dh;
   info.ed=ed;
   info.qa=qa;
@@ -386,11 +404,13 @@ async function main(){
     const edOk = e2.titulo && e2.valores && e2.conta && e2.transf && /Lançamento atualizado/.test(e2.toast) && e2.nome && (!q2.temCartao || e2.cartao) && (e2.erroToast===undefined || (/precisam ser diferentes/.test(e2.erroToast) && e2.reabriu)) && e2.gerado!==false;
     if(!edOk) console.log('    Editar lançamento inesperado:', JSON.stringify(e2));
     const h2=r.info.dh;
-    const dhOk = h2.dia && /por dia|Sem margem/.test(h2.diaTxt) && h2.limpo && h2.abreVisao && (!h2.saude || (h2.tiles===4 && h2.abreInd)) && (v!=='normal' || h2.saude);
+    const dhOk = h2.dia && /Hoje você|Sem margem/.test(h2.diaTxt) && h2.limpo && h2.abreVisao && (!h2.saude || (h2.tiles===4 && h2.abreInd)) && (v!=='normal' || h2.saude);
     if(!dhOk) console.log('    Dashboard inesperado:', JSON.stringify(h2));
     const sh2=r.info.sh, shOk=Object.values(sh2).every(Boolean);
     if(!shOk) console.log('    Casco inesperado:', JSON.stringify(sh2));
-    const ok=r.errors.length===0 && r.problems.length===0 && r.temaTrocou && coerente && relOk && orcOk && fatOk && simOk && obOk && r.info.logo && metasOk && qaOk && edOk && dhOk && shOk;
+    const rx=r.info.rgx; const rxOk = rx.colunas>=28 && rx.colunas<=31 && rx.hoje && rx.rotulos && rx.eixo && rx.resumo && rx.abreDia && rx.menuFechado && rx.menuAbre && rx.menuFecha && rx.menuEsc && rx.panorama && rx.salva && rx.lembra && rx.removidos && rx.zonas && rx.figuras && rx.trinta;
+    if(!rxOk) console.log('    Início novo inesperado:', JSON.stringify(rx));
+    const ok=r.errors.length===0 && r.problems.length===0 && r.temaTrocou && coerente && relOk && orcOk && fatOk && simOk && obOk && r.info.logo && metasOk && qaOk && edOk && dhOk && shOk && rxOk;
     console.log(`${ok?'PASSOU ':'FALHOU '} cenário "${v}": ${r.clicks} cliques nos 2 temas · abre em: Lançamentos=${r.info.lanc}, Relatórios=${r.info.rel}, Dashboard=${r.info.dash}`);
     r.errors.slice(0,10).forEach(e=>console.log('    erro:',e)); r.problems.slice(0,10).forEach(e=>console.log('    problema:',e));
     if(!coerente) console.log(`    período padrão inconsistente (esperado "${modo}" em todas as telas)`);

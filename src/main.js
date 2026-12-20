@@ -1435,6 +1435,7 @@ function closeShellMenus(){
   const ab = document.getElementById('btn-account'); if(ab) ab.setAttribute('aria-expanded','false');
   const sh = document.getElementById('more-sheet'); if(sh) sh.classList.remove('open');
   const q = document.querySelector('.quick-add-menu'); if(q) q.remove();
+  document.querySelectorAll('.sim-menu').forEach(x=>x.hidden = true);
 }
 function switchView(view){
   currentView = view;
@@ -1492,21 +1493,16 @@ function dashboardMessage(){
 }
 function dashboardHeader(per){
   per = per || dashPeriod();
-  const name = friendlyName();
-  const base = name || (typeof currentUser!=='undefined' && currentUser && currentUser.email) || 'K';
-  const msg = dashboardMessage();
+  const name = friendlyName(), msg = dashboardMessage();
   const sd = parseInt(state.settings.primeiroDiaMes,10)||1;
   const chips = [...(sd>1? [['ciclo','Ciclo']] : []), ['mes','Mês'], ['30d','Próx. 30 dias']];
-  const left = per.daysLeft===0? 'último dia' : `faltam ${per.daysLeft} dia${per.daysLeft>1? 's' : ''}`;
-  return `<div class="view-head hello-head">
-    <div class="hello">
-      <div class="avatar">${escapeHtml(base.charAt(0).toUpperCase())}</div>
-      <div class="hello-body">
-        <h1>Olá${name? ', '+escapeHtml(name) : '!'}</h1>
-        <div class="view-sub">${greetingFor()} · ${escapeHtml(per.label)} · ${left}</div>
-        <div class="hello-msg">${icon(msg.ic,15)}<span>${escapeHtml(msg.text)}</span>${msg.goto? `<button class="btn small" data-goto="${msg.goto}">Ver</button>` : ''}</div>
-        ${name? '' : `<form id="quick-name" class="quick-name"><input type="text" id="quick-name-input" placeholder="Como você gostaria de ser chamado?" maxlength="40" autocomplete="given-name"><button class="btn small primary" type="submit">Salvar</button></form>`}
-      </div>
+  const left = per.daysLeft===0? 'hoje é o último dia' : `faltam ${per.daysLeft} dia${per.daysLeft>1? 's' : ''}`;
+  return `<div class="view-head dash-head">
+    <div>
+      <h1>Olá${name? ', '+escapeHtml(name) : '!'}</h1>
+      <div class="view-sub">${greetingFor()}. ${escapeHtml(per.label)}, ${left}.</div>
+      ${msg.ic==='sparkles'? `<div class="hello-msg">${icon(msg.ic,15)}<span>${escapeHtml(msg.text)}</span></div>` : ''}
+      ${name? '' : `<form id="quick-name" class="quick-name"><input type="text" id="quick-name-input" placeholder="Como você gostaria de ser chamado?" maxlength="40" autocomplete="given-name"><button class="btn small primary" type="submit">Salvar</button></form>`}
     </div>
     <div class="dash-chips">${chips.map(([m,l])=>`<button class="dash-chip ${m===per.mode? 'active' : ''}" data-dmode="${m}">${l}</button>`).join('')}</div>
   </div>`;
@@ -1661,7 +1657,7 @@ function dashChartSvg(pts, opts){
   opts = opts || {};
   const today = todayISO();
   if(pts.length<2) return '<div class="dash-note">Ainda não há dados suficientes para mostrar a evolução do saldo.</div>';
-  const strip = opts.variation? 84 : 0, W=640, H=214+strip, top=26, bot=26+strip, n=pts.length;
+  const strip = opts.variation? 84 : 0, W=opts.width || 640, H=214+strip, top=26, bot=26+strip, n=pts.length;
   const vals = pts.map(p=>p.value);
   const simVals = pts.every(p=>typeof p.sim==='number') && pts.some(p=>p.sim!==p.value)? pts.map(p=>p.sim) : null;
   const allVals = simVals? vals.concat(simVals) : vals;
@@ -1678,6 +1674,7 @@ function dashChartSvg(pts, opts){
   const anchor = x=>x>W*0.62? 'end' : 'start', dx = x=>x>W*0.62? -9 : 9;
   const txt = (x,y,t,cls)=>`<text x="${f(x+dx(x))}" y="${f(y)}" text-anchor="${anchor(x)}"${cls? ` class="${cls}"` : ''}>${t}</text>`;
   let marks = '';
+  const compact = W<480;   // em tela estreita só o rótulo de "hoje": os outros se atropelam (o toque mostra os valores)
   // hoje
   const xt = X(split), yt = Y(vals[split]);
   if(pts[split].date===today){
@@ -1688,19 +1685,19 @@ function dashChartSvg(pts, opts){
   let mi = split;
   for(let i=split;i<n;i++) if(vals[i]<vals[mi]) mi = i;
   if(mi>split && vals[mi]<vals[split]){
-    marks += `<circle cx="${f(X(mi))}" cy="${f(Y(vals[mi]))}" r="6" class="dc-min"/>` + txt(X(mi), Y(vals[mi])+22, `menor saldo · ${fmtCurrency(vals[mi])} (${fmtDM(pts[mi].date)})`, 'dc-neg-t');
+    marks += `<circle cx="${f(X(mi))}" cy="${f(Y(vals[mi]))}" r="6" class="dc-min"/>` + (compact? '' : txt(X(mi), Y(vals[mi])+22, `menor saldo · ${fmtCurrency(vals[mi])} (${fmtDM(pts[mi].date)})`, 'dc-neg-t'));
   }
   // maior entrada prevista
   let bi = -1, bv = 0;
   for(let i=split+1;i<n;i++){ const d = vals[i]-vals[i-1]; if(d>bv){ bv = d; bi = i; } }
-  if(bi>0) marks += txt(X(bi), Y(vals[bi])-12, `entra ${fmtCurrency(rnd2(bv))} em ${fmtDM(pts[bi].date)}`, 'dc-pos-t');
+  if(bi>0 && !compact) marks += txt(X(bi), Y(vals[bi])-12, `entra ${fmtCurrency(rnd2(bv))} em ${fmtDM(pts[bi].date)}`, 'dc-pos-t');
   // simulação: segunda linha (pontilhada) e o menor saldo com a compra
   let simPath = '', simAria = '';
   if(simVals && split<n-1){
     simPath = `<path d="${segOf(simVals,split,n-1)}" class="dc-sim"/>`;
     let si = split; for(let i=split;i<n;i++) if(simVals[i]<simVals[si]) si = i;
     const near = mi>split && Math.abs(X(si)-X(mi))<120;
-    marks += `<circle cx="${f(X(si))}" cy="${f(Y(simVals[si]))}" r="6" class="dc-simdot"/>` + txt(X(si), Y(simVals[si])+(near? 40 : 22), `com a simulação · ${fmtCurrency(simVals[si])} (${fmtDM(pts[si].date)})`, 'dc-sim-t');
+    marks += `<circle cx="${f(X(si))}" cy="${f(Y(simVals[si]))}" r="6" class="dc-simdot"/>` + (compact? '' : txt(X(si), Y(simVals[si])+(near? 40 : 22), `com a simulação · ${fmtCurrency(simVals[si])} (${fmtDM(pts[si].date)})`, 'dc-sim-t'));
     simAria = `, com a simulação o menor saldo seria ${fmtCurrency(simVals[si])} em ${fmtDM(pts[si].date)}`;
   }
   const zero = lo<0? `<path d="M0 ${f(Y(0))}H${W}" class="dc-zero"/><text x="4" y="${f(Y(0)-5)}" class="dc-neg-t">R$ 0</text>` : '';
@@ -2116,28 +2113,96 @@ function wireObFluxo(rerender){
   root.querySelectorAll('.ob-by').forEach(b=>b.onclick=()=>{ flowBy = b.dataset.by; rerender(); });
   const wrap = root.querySelector('.sk-wrap'); if(wrap) wireFlowTips(wrap);
 }
-function dashCategoriesHtml(byCategory){
-  const e = Object.entries(byCategory).sort((a,b)=>b[1]-a[1]);
-  if(!e.length) return '<div class="dash-note">Sem despesas neste período.</div>';
-  const rest = e.slice(5).reduce((x,[,v])=>x+v,0);
-  const rows = e.slice(0,5).concat(rest>0? [['Outras',rest,true]] : []);
-  const max = Math.max(...rows.map(r=>r[1]));
-  return rows.map(([nm,v,other])=>`<div class="dash-cr"><span class="dash-cat" title="${escapeHtml(nm)}">${escapeHtml(nm)}</span><div class="dash-bar"><i style="width:${max? Math.max(3,v/max*100).toFixed(0) : 0}%;background:${other? 'rgb(var(--accent-rgb) / .45)' : 'var(--accent)'}"></i></div><span class="num neg">${fmtCurrency(v)}</span></div>`).join('');
+
+/* ===================== INÍCIO: hoje, régua do ciclo, atenção ===================== */
+let rgAnimated = false;
+function heroCopy(al, m, per){
+  // a frase principal do Início: o que dá para gastar hoje (ou o que falta)
+  const dl = al.per? al.per.daysLeft : 1;
+  if(m.livre<=0) return {tone:'neg', pre:'Sem margem para gastar até ', amount:fmtDM(per.to), post:'', sub: m.livre<0? `O que vence até lá passa do seu saldo em ${fmtCurrency(-m.livre)}.` : 'O que vence até lá usa todo o seu saldo.'};
+  if(al.leftToday<0) return {tone:'neg', pre:'Hoje você passou ', amount:fmtCurrency(-al.leftToday), post:' do teto', sub:`O teto de hoje era ${fmtCurrency(al.perDayStart)} e você gastou ${fmtCurrency(al.spentToday)}.`};
+  if(al.spentToday>0) return {tone:'pos', pre:'Hoje você ainda pode gastar ', amount:fmtCurrency(al.leftToday), post:'', sub:`O teto de hoje é ${fmtCurrency(al.perDayStart)} e você já gastou ${fmtCurrency(al.spentToday)}.`};
+  return {tone:'pos', pre:'Hoje você pode gastar ', amount:fmtCurrency(al.leftToday), post:'', sub:`Esse é o teto de hoje: ${fmtCurrency(m.livre)} livres divididos em ${dl} dia${dl===1? '' : 's'}.`};
+}
+function reguaData(per, al, s){
+  // uma coluna por dia: o que foi gasto do dia a dia (contra o teto de hoje) e as contas que vencem
+  const today = todayISO(), teto = Math.max(0, al.perDayStart||0), bills = {}, days = [];
+  s.txns.forEach(t=>{ if(t.type!=='despesa' || (t.source==='manual' && !t.cardId)) return; const d = cashDate(t); if(d<per.from || d>per.to) return; (bills[d] = bills[d] || []).push(t); });
+  let maxSpent = 0, maxBill = 0;
+  for(let d=per.from; d<=per.to; d=addDaysToISO(d,1)){
+    const future = d>today, spent = future? 0 : manualCashSpent(d,d), bl = bills[d] || [], billTotal = rnd2(bl.reduce((a,t)=>a+(Number(t.value)||0),0));
+    maxSpent = Math.max(maxSpent,spent); maxBill = Math.max(maxBill,billTotal);
+    days.push({date:d, future, today:d===today, spent, bills:bl, billTotal});
+  }
+  const maxScale = Math.max(teto*1.6, maxSpent*1.08, 1);
+  days.forEach(d=>{
+    d.state = d.future? 'future' : d.spent<=0? 'zero' : d.spent<=teto+0.005? 'in' : 'over';
+    d.h = d.spent>0? Math.max(4, Math.round(d.spent/maxScale*1000)/10) : 0;
+    d.bh = d.billTotal>0? Math.round(5+(maxBill>0? d.billTotal/maxBill : 0)*13) : 0;
+    d.aria = `${fmtDayShort(d.date)}${d.today? ' (hoje)' : ''}: ${d.future? 'ainda não chegou' : d.spent>0? `gastou ${fmtCurrency(d.spent)}, ${d.state==='over'? 'acima do teto' : 'dentro do teto'}` : 'sem gastos do dia a dia'}${d.billTotal>0? `, contas a vencer ${fmtCurrency(d.billTotal)}` : ''}`;
+  });
+  const past = days.filter(d=>!d.future), dentro = past.filter(d=>d.state==='in' || d.state==='zero').length, acima = past.filter(d=>d.state==='over').length;
+  return {days, teto, maxScale, dentro, acima, aria:`Régua do ciclo: ${days.length} dias. Dos ${past.length} dias que já passaram, ${dentro} ficaram dentro do teto e ${acima} passaram.`};
+}
+function rgTipHtml(d, teto){
+  const body = d.future? 'Ainda não chegou.' : d.spent<=0? 'Nada gasto do dia a dia.' : `Gastou ${fmtCurrency(d.spent)}, ${d.state==='over'? `<span class="neg">${fmtCurrency(rnd2(d.spent-teto))} acima do teto</span>` : 'dentro do teto'}.`;
+  const bills = d.bills.length? `<div class="rg-tip-title">Contas do dia</div>${d.bills.slice(0,3).map(t=>`<div class="rg-tip-bill"><span>${escapeHtml(t.description)}</span><b class="num neg">${fmtCurrency(t.value)}</b></div>`).join('')}${d.bills.length>3? `<div class="rg-tip-bill">e mais ${d.bills.length-3}</div>` : ''}` : '';
+  return `<b>${escapeHtml(fmtDayShort(d.date))}${d.today? ' (hoje)' : ''}</b><div>${body}</div>${bills}<div class="rg-tip-hint">Clique para abrir o dia.</div>`;
+}
+function reguaHtml(rg, animate){
+  const n = rg.days.length, H = 104, HB = 24, ceilPx = rg.teto>0? Math.min(H, Math.round(rg.teto/rg.maxScale*H)) : 0, ti = rg.days.findIndex(d=>d.today);
+  return `<div class="rg${animate? ' rg-animate' : ''}" role="group" aria-label="${escapeHtml(rg.aria)}">
+    <div class="rg-plot" style="--n:${n};--h:${H}px;--hb:${HB}px">
+      ${rg.teto>0? `<div class="rg-ceiling" style="bottom:calc(var(--hb) + ${ceilPx}px)"><span>teto ${fmtCurrency(rg.teto)}</span></div>` : ''}
+      ${rg.days.map((d,i)=>`<button type="button" class="rg-day ${d.state}${d.today? ' today' : ''}${d.future? '' : ' past'}" data-i="${i}" style="--i:${i}" aria-label="${escapeHtml(d.aria)}"${d.today? ' aria-current="date"' : ''}><span class="rg-up">${d.future? '' : `<i class="rg-bar" style="height:${d.h}%"></i>`}</span><span class="rg-dn">${d.bh>0? `<i class="rg-bill" style="height:${d.bh}px"></i>` : ''}</span></button>`).join('')}
+    </div>
+    ${(()=>{ const edge = ti<0? '' : ti<=1? 'start' : ti>=n-2? 'end' : '', tl = ti<0? '' : `<span class="rg-today-l ${edge}" style="left:${((ti+.5)/n*100).toFixed(2)}%">${edge? 'hoje, '+fmtDM(rg.days[ti].date) : 'hoje'}</span>`;
+      return `<div class="rg-axis"><span>${edge==='start'? '' : fmtDM(rg.days[0].date)}</span>${tl}<span>${edge==='end'? '' : fmtDM(rg.days[n-1].date)}</span></div>`; })()}
+    <div class="rg-tip" hidden></div>
+    <p class="rg-legend">Cada coluna é um dia. Verde: gastou dentro do teto. Vermelho: passou do teto. Quadrado âmbar: dia em que vencem contas.</p>
+  </div>`;
+}
+function wireRegua(root, rg){
+  const tip = root.querySelector('.rg-tip'), plot = root.querySelector('.rg-plot'), btns = [...root.querySelectorAll('.rg-day')]; let shown = -1, touchFirst = false;
+  const place = (b)=>{ const w = tip.offsetWidth || 220, pw = plot.offsetWidth || 0; let left = b.offsetLeft + b.offsetWidth/2 - w/2; left = Math.max(0, Math.min(Math.max(0,pw-w), left)); tip.style.left = left+'px'; tip.style.bottom = (plot.offsetHeight + 36)+'px'; };
+  const show = (b)=>{ shown = +b.dataset.i; tip.innerHTML = rgTipHtml(rg.days[shown], rg.teto); tip.hidden = false; place(b); };
+  const hide = ()=>{ shown = -1; tip.hidden = true; };
+  const open = (i)=>{ planDay = rg.days[i].date; budTab = 'dia'; switchView('planejamento'); };
+  btns.forEach(b=>{
+    b.addEventListener('pointerenter',(e)=>{ if(e.pointerType!=='touch') show(b); });
+    b.addEventListener('pointerleave',(e)=>{ if(e.pointerType!=='touch') hide(); });
+    b.addEventListener('focus',()=>show(b)); b.addEventListener('blur',hide);
+    b.addEventListener('pointerdown',(e)=>{ touchFirst = e.pointerType==='touch' && shown!==+b.dataset.i; });
+    b.addEventListener('click',()=>{ if(touchFirst){ touchFirst = false; show(b); return; } open(+b.dataset.i); });
+  });
+}
+function dashFiguresHtml(per, m, sobra, s, accNames){
+  const fig = (goto,sub,label,val,cls,note)=>`<button type="button" class="dash-fig" data-goto="${goto}"${sub? ` data-sub="${sub}"` : ''}><span class="df-label">${label}</span><span class="df-val num ${cls}">${val}</span><span class="df-note">${note}</span></button>`;
+  return `<div class="dash-figs">
+    ${fig('contas','','Saldo em contas',fmtCurrency(m.saldo),signClass(m.saldo),escapeHtml(accNames.slice(0,3).join(' e ') || 'Nenhuma conta ativa'))}
+    ${fig('planejamento','dia',`A pagar até ${fmtDM(per.to)}`,fmtCurrency(m.aPagar),m.aPagar>0? 'neg' : '',`${m.aPagarCount} conta${m.aPagarCount===1? '' : 's'} pendente${m.aPagarCount===1? '' : 's'}`)}
+    ${fig('planejamento','fluxo','Sobra prevista',fmtCurrency(sobra),signClass(sobra),`Receitas de ${fmtCurrency(s.plannedReceitas)} menos despesas de ${fmtCurrency(s.plannedDespesas)}`)}
+  </div>`;
+}
+function dashAttentionHtml(m, alerts){
+  const items = [], order = {rust:0, gold:1};
+  if(m.atrasadoCount>0) items.push({sev:'rust', ic:'alertTriangle', text:`${m.atrasadoCount} conta${m.atrasadoCount===1? ' atrasada soma' : 's atrasadas somam'} ${fmtCurrency(m.atrasado)} e não entra${m.atrasadoCount===1? '' : 'm'} no cálculo do teto.`, goto:'planejamento', sub:'dia', action:'Revisar'});
+  alerts.slice().sort((a,b)=>(order[a.sev]??2)-(order[b.sev]??2)).forEach(a=>items.push({sev:a.sev, ic:a.sev==='rust'? 'alertTriangle' : 'info', text:a.msg}));
+  if(!items.length) return `<div class="dash-ok-line">${icon('checkCircle',16)}<span>Tudo em dia. Nenhum aviso agora.</span></div>`;
+  const row = (it)=>`<div class="attn-row ${it.sev==='rust'? 'rust' : 'gold'}">${icon(it.ic,16)}<span class="attn-text">${escapeHtml(it.text)}</span>${it.goto? `<button type="button" class="btn small" data-goto="${it.goto}" data-sub="${it.sub}">${it.action}</button>` : ''}</div>`;
+  const rest = items.slice(3);
+  return `<section class="dash-attn" aria-label="Atenção"><h2 class="dash-h">Atenção</h2>${items.slice(0,3).map(row).join('')}${rest.length? `<details class="attn-more"><summary>Mais ${rest.length} aviso${rest.length>1? 's' : ''}</summary>${rest.map(row).join('')}</details>` : ''}</section>`;
 }
 function dashVencimentosHtml(){
+  // só o que ainda vai vencer; as atrasadas ficam agrupadas na zona Atenção
   const today = todayISO();
-  const pend = state.transactions.filter(t=>t.status==='pendente' && t.type==='despesa' && t.date);
-  const late = pend.filter(t=>t.date<today).sort((a,b)=>(a.date||'').localeCompare(b.date||''));
-  const next = pend.filter(t=>t.date>=today).sort((a,b)=>(a.date||'').localeCompare(b.date||''));
-  const all = late.concat(next);
-  if(!all.length) return '<div class="dash-note">Nenhuma conta pendente. Tudo em dia.</div>';
-  const rows = all.slice(0,5).map(t=>{
-    let tag;
-    if(t.date<today) tag = '<span class="badge rust">Atrasada</span>';
-    else { const n = daysBetween(today,t.date); tag = `<span class="badge ${n<=7? 'gold' : 'grey'}">${n===0? 'hoje' : n===1? 'amanhã' : 'em '+n+' dias'}</span>`; }
-    return `<div class="dash-li"><span>${escapeHtml(t.description)}</span><span>${tag} <b class="num neg">${fmtCurrency(t.value)}</b></span></div>`;
+  const next = state.transactions.filter(t=>t.status==='pendente' && t.type==='despesa' && t.date && t.date>=today).sort((a,b)=>(a.date||'').localeCompare(b.date||''));
+  if(!next.length) return '<div class="dash-note">Nenhuma conta a vencer.</div>';
+  const rows = next.slice(0,6).map(t=>{
+    const n = daysBetween(today,t.date), when = n===0? 'hoje' : n===1? 'amanhã' : 'em '+n+' dias';
+    return `<div class="dash-li"><span>${escapeHtml(t.description)} <span class="badge ${n<=7? 'gold' : 'grey'}">${when}</span></span><b class="num neg">${fmtCurrency(t.value)}</b></div>`;
   }).join('');
-  return rows+`<div class="dash-note">${all.length>5? '+ '+(all.length-5)+' a mais · ' : ''}<a href="#" data-goto="planejamento">Ver no Orçamento</a></div>`;
+  return rows+`<div class="dash-note">${next.length>6? `Mais ${next.length-6} nas próximas semanas. ` : ''}<a href="#" data-goto="planejamento" data-sub="dia">Ver todos no Orçamento</a></div>`;
 }
 function parcelasFuturas(){
   let value = 0, count = 0;
@@ -2151,7 +2216,7 @@ function dashFaturasHtml(){
   const pf = parcelasFuturas();
   const blocks = state.cards.slice(0,2).map(card=>{
     const list = cardInvoices(card).filter(i=>!i.paid).slice(0,3);
-    return `<div style="margin-top:12px"><b>${escapeHtml(card.name)}</b> <span class="dash-note" style="margin:0">· fecha dia ${card.closingDay||'—'} · vence dia ${card.dueDay||'—'}</span></div>`
+    return `<div class="df-card"><b>${escapeHtml(card.name)}</b> <span class="dash-note" style="margin:0">fecha dia ${card.closingDay||'—'}, vence dia ${card.dueDay||'—'}</span></div>`
       + list.map(i=>`<div class="dash-li"><span>${escapeHtml(monthLabel(i.dueDate.slice(0,7)))} ${invoiceBadge(i)}</span><b class="num neg">${fmtCurrency(i.total)}</b></div>`).join('');
   }).join('');
   const more = state.cards.length>2? `<div class="dash-note">+ ${state.cards.length-2} cartão(ões) em Faturas</div>` : '';
@@ -2168,126 +2233,82 @@ function dashPatrimonio(rendaPeriodo){
   return {saldo, guardado, ativos, dividas, parcelas, passivos, liquido:rnd2(ativos-passivos), meses: rendaPeriodo>0? passivos/rendaPeriodo : 0};
 }
 RENDERERS.dashboard = function(){
-  const per = dashPeriod();
-  const m = dashMetrics(per);
-  const s = periodSummary(per);
-  const pat = dashPatrimonio(s.plannedReceitas);
-  const pts = dashSeries(per);
+  const per = dashPeriod(), m = dashMetrics(per), s = periodSummary(per), pat = dashPatrimonio(s.plannedReceitas), pts = dashSeries(per);
   let simPanel = '';
   const simEv = simApply(pts);
   if(simEv.length) simPanel = dashSimHtml(per, dashSims, simSummary(per, m, pts, simEv), simEv);
   const alerts = computeAlerts().filter(a=>a.sev!=='green' && a.sev!=='grey');
-  const pct = (done,plan)=>plan>0? Math.min(100, done/plan*100).toFixed(0) : 0;
   const accNames = state.accounts.filter(a=>a.status!=='inativa').map(a=>a.name);
   const sobra = rnd2(s.plannedReceitas-s.plannedDespesas);
-  const al = allowanceInfo(allowancePeriod(per), m), ind = indicatorsFor(0);
+  const al = allowanceInfo(allowancePeriod(per), m), ind = indicatorsFor(0), rg = reguaData(per, al, s), hero = heroCopy(al, m, per);
+  const animate = !rgAnimated; rgAnimated = true;
+  const vw = document.getElementById('view-dashboard').clientWidth, chartW = vw>0? Math.max(320, Math.min(1400, Math.round(vw-44))) : 0;   // o gráfico nasce na largura real do cartão (texto no tamanho certo)
+  const panOpen = (()=>{ try{ const v = localStorage.getItem('kivo-panorama'); if(v!==null) return v==='1'; }catch(e){} return window.innerWidth>900; })();
+  const foot = m.livre>0? `${fmtCurrency(m.livre)} livres até ${fmtDM(per.to)}, divididos em ${al.per.daysLeft} dia${al.per.daysLeft===1? '' : 's'}.${al.runoutDate? ` No ritmo dos últimos 7 dias, o livre acaba em ${fmtDM(al.runoutDate)}.` : ''}` : '';
   $('#view-dashboard').innerHTML = `
     ${dashboardHeader(per)}
     ${firstStepsCard()}
 
-    <div class="dash-grid dash-hero">
-      <div class="card clickable ${m.livre>=0? 'dash-ok' : 'dash-bad'}" data-goto="planejamento" data-sub="visao">
-        <div class="stat-label">Posso gastar até ${fmtDM(per.to)}</div>
-        <div class="dash-big ${m.livre>=0? 'pos' : 'neg'} num">${fmtCurrency(m.livre)}</div>
-        ${dashDayLineHtml(al, per, m)}
-        <div class="dash-note">Saldo das contas (${fmtCurrency(m.saldo)}) menos o que ainda vence até lá (${fmtCurrency(m.aPagar)})${m.reservas>0? ` e as reservas de metas (${fmtCurrency(m.reservas)})` : ''}.</div>
-        ${m.aReceber>0? `<div class="dash-note">Se os ${fmtCurrency(m.aReceber)} a receber chegarem, o saldo termina em ${fmtCurrency(m.fimProjetado)}.</div>` : ''}
-        ${m.atrasado>0? `<div class="dash-note" style="color:var(--red)">Não conta ${fmtCurrency(m.atrasado)} em contas atrasadas. Confirme se já foram pagas.</div>` : ''}
-      </div>
-      <div class="card clickable" data-goto="contas">
-        <div class="stat-label">Saldo em contas</div>
-        <div class="dash-mid ${signClass(m.saldo)} num">${fmtCurrency(m.saldo)}</div>
-        <div class="dash-note">${escapeHtml(accNames.slice(0,3).join(' e ') || 'Nenhuma conta ativa')}</div>
-      </div>
-      <div class="card clickable" data-goto="planejamento">
-        <div class="stat-label">A pagar até ${fmtDM(per.to)}</div>
-        <div class="dash-mid neg num">${fmtCurrency(m.aPagar)}</div>
-        <div class="dash-note">${m.aPagarCount} conta${m.aPagarCount===1? '' : 's'} pendente${m.aPagarCount===1? '' : 's'}${m.atrasadoCount? ` · ${m.atrasadoCount} atrasada${m.atrasadoCount===1? '' : 's'} (${fmtCurrency(m.atrasado)})` : ''}</div>
-      </div>
+    <section class="dash-today" aria-labelledby="today-h">
+      <h2 class="today-head" id="today-h">${hero.pre}<b class="${hero.tone} num">${hero.amount}</b>${hero.post}</h2>
+      <p class="today-sub">${escapeHtml(hero.sub)}</p>
+      ${reguaHtml(rg, animate)}
+      <p class="today-foot">${escapeHtml(foot)} <button type="button" class="link-btn" data-goto="planejamento" data-sub="visao">Ver como o teto é calculado</button></p>
+    </section>
+
+    ${dashFiguresHtml(per, m, sobra, s, accNames)}
+
+    ${dashAttentionHtml(m, alerts)}
+
+    <div class="card dash-chart">
+      <div class="dash-chart-head"><h2 class="dash-h">Saldo projetado até ${fmtDM(per.to)}</h2>
+        <div class="sim-menu-wrap"><button type="button" class="btn small" id="btn-sim-menu" aria-haspopup="menu" aria-expanded="false">Simular</button>
+          <div class="sim-menu" role="menu" hidden><button type="button" class="menu-item" id="btn-sim" role="menuitem">Simular compra</button><button type="button" class="menu-item" id="btn-sim-renda" role="menuitem">Simular renda</button></div></div></div>
+      <div class="dc-wrap">${dashChartSvg(pts, {width:chartW})}<div class="dc-tip" hidden></div></div>
+      <div class="dash-note">Passe o mouse (ou toque) no gráfico para ver cada dia. Linha cheia: o que já aconteceu. Tracejada: previsão com as contas e recebimentos já lançados.</div>
+      ${simPanel}
     </div>
 
-    <div class="dash-grid dash-pat">
-      <div class="card clickable" data-goto="metas">
-        <div class="stat-label">Patrimônio líquido</div>
-        <div class="dash-mid ${pat.liquido>=0? 'pos' : 'neg'} num">${fmtCurrency(pat.liquido)}</div>
-        <div class="dash-note">Ativos ${fmtCurrency(pat.ativos)} (contas ${fmtCurrency(pat.saldo)} + metas ${fmtCurrency(pat.guardado)}) menos passivos ${fmtCurrency(pat.passivos)} (dívidas + parcelas).</div>
-      </div>
-      <div class="card clickable" data-goto="dividas">
-        <div class="stat-label">Comprometido</div>
-        <div class="dash-mid ${pat.passivos>0? 'neg' : ''} num">${fmtCurrency(pat.passivos)}</div>
-        <div class="dash-note">Dívidas ${fmtCurrency(pat.dividas)} · parcelas ${fmtCurrency(pat.parcelas)}${pat.meses>0? ` · cerca de ${pat.meses.toFixed(1).replace('.',',')} mês(es) da renda do período` : ''}.</div>
-      </div>
+    <div class="dash-grid dash-2b">
+      <div class="card"><h2 class="dash-h">Próximos vencimentos</h2><div style="margin-top:8px">${dashVencimentosHtml()}</div></div>
+      <div class="card clickable" data-goto="faturas"><h2 class="dash-h">Faturas dos cartões</h2><div style="margin-top:4px">${dashFaturasHtml()}</div></div>
     </div>
 
-    ${dashHealthHtml(ind)}
-
-    <div class="dash-grid dash-2">
-      <div class="card dash-chart">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div class="stat-label">Como o saldo deve andar até ${fmtDM(per.to)}</div><div class="sim-btns"><button class="btn small" id="btn-sim">Simular compra</button><button class="btn small" id="btn-sim-renda">Simular renda</button></div></div>
-        <div class="dc-wrap">${dashChartSvg(pts)}<div class="dc-tip" hidden></div></div>
-        <div class="dash-note">Passe o mouse (ou toque) no gráfico para ver cada dia. Linha cheia: o que já aconteceu. Tracejada: previsão com as contas e recebimentos já lançados.</div>
-        ${simPanel}
+    <details class="card dash-panorama" id="dash-panorama"${panOpen? ' open' : ''}>
+      <summary><span class="dp-title">Panorama financeiro</span><span class="dp-sub">Patrimônio, saúde financeira e limites do ciclo</span></summary>
+      <div class="dp-body">
+        <div class="dp-two">
+          <button type="button" class="dp-item" data-goto="metas"><span class="stat-label">Patrimônio líquido</span><span class="dash-mid ${pat.liquido>=0? 'pos' : 'neg'} num">${fmtCurrency(pat.liquido)}</span><span class="dash-note">Ativos de ${fmtCurrency(pat.ativos)} (contas ${fmtCurrency(pat.saldo)} e metas ${fmtCurrency(pat.guardado)}) menos passivos de ${fmtCurrency(pat.passivos)}.</span></button>
+          <button type="button" class="dp-item" data-goto="dividas"><span class="stat-label">Comprometido</span><span class="dash-mid ${pat.passivos>0? 'neg' : ''} num">${fmtCurrency(pat.passivos)}</span><span class="dash-note">Dívidas de ${fmtCurrency(pat.dividas)} e parcelas de ${fmtCurrency(pat.parcelas)}${pat.meses>0? `, cerca de ${pat.meses.toFixed(1).replace('.',',')} ${pat.meses>1? 'meses' : 'mês'} da renda do período` : ''}.</span></button>
+        </div>
+        ${dashHealthHtml(ind, true)}
+        ${dashLimitsHtml()}
       </div>
-      <div class="card">
-        <div class="stat-label">Próximos vencimentos</div>
-        <div style="margin-top:6px">${dashVencimentosHtml()}</div>
-      </div>
-    </div>
-
-    <div class="dash-grid dash-3">
-      <div class="card">
-        <div class="stat-label">Entradas e saídas do período</div>
-        <div class="dash-note" style="color:var(--ink)">Receitas · <b class="pos">${fmtCurrency(s.plannedReceitas)}</b> previstas</div>
-        <div class="dash-bar" style="margin-top:8px"><i style="width:${pct(s.realizedReceitas,s.plannedReceitas)}%;background:var(--pos)"></i></div>
-        <div class="dash-note">Já recebeu <b class="pos">${fmtCurrency(s.realizedReceitas)}</b></div>
-        <div class="dash-note" style="color:var(--ink);margin-top:16px">Despesas · <b class="neg">${fmtCurrency(s.plannedDespesas)}</b> previstas</div>
-        <div class="dash-bar" style="margin-top:8px"><i style="width:${pct(s.realizedDespesas,s.plannedDespesas)}%;background:var(--neg)"></i></div>
-        <div class="dash-note">Já pagou <b class="neg">${fmtCurrency(s.realizedDespesas)}</b></div>
-        <div class="dash-note" style="margin-top:16px">Sobra prevista: <b class="${sobra>=0? 'pos' : 'neg'}">${sobra>0? '+ ' : ''}${fmtCurrency(sobra)}</b></div>
-      </div>
-      <div class="card">
-        <div class="stat-label">Para onde vai o dinheiro</div>
-        ${dashCategoriesHtml(s.byCategory)}
-        <div class="dash-note"><a href="#" data-goto="relatorios">Ver relatórios</a></div>
-      </div>
-      <div class="card clickable" data-goto="faturas">
-        <div class="stat-label">Faturas do cartão</div>
-        ${dashFaturasHtml()}
-      </div>
-    </div>
-
-    ${dashLimitsHtml()}
-
-    ${alerts.length? `<details class="dash-alerts"><summary>Alertas (${alerts.length})</summary><div style="margin-top:10px">${alerts.map(a=>`<div class="alert-item ${a.sev==='rust'? 'rust' : ''}">${icon(a.sev==='rust'? 'alertTriangle' : 'info',16)}<span>${escapeHtml(a.msg)}</span></div>`).join('')}</div></details>` : ''}
+    </details>
   `;
   $$('#view-dashboard [data-goto]').forEach(c=>c.onclick=(e)=>{ e.preventDefault(); if(c.dataset.sub){ if(c.dataset.goto==='planejamento') budTab = c.dataset.sub; else reportSubtab = c.dataset.sub; } switchView(c.dataset.goto); });
   $$('#view-dashboard .dash-chip').forEach(b=>b.onclick=()=>{ dashMode = b.dataset.dmode; RENDERERS.dashboard(); });
   wireDashboardHeader();
   const dcw = $('#view-dashboard .dc-wrap'); if(dcw) wireDashChart(dcw, pts);
   wireSimButtons();
+  const rgEl = $('#view-dashboard .rg'); if(rgEl) wireRegua(rgEl, rg);
+  const smb = $('#btn-sim-menu'), smm = $('#view-dashboard .sim-menu');
+  if(smb && smm){ smb.onclick = (e)=>{ e.stopPropagation(); smm.hidden = !smm.hidden; smb.setAttribute('aria-expanded', String(!smm.hidden)); }; smm.querySelectorAll('.menu-item').forEach(b=>b.addEventListener('click',()=>{ smm.hidden = true; smb.setAttribute('aria-expanded','false'); })); }
+  const pan = $('#dash-panorama'); if(pan) pan.addEventListener('toggle',()=>{ try{ localStorage.setItem('kivo-panorama', pan.open? '1' : '0'); }catch(e){} });
 };
-function dashDayLineHtml(al, per, m){
-  // o teto por dia logo abaixo do "posso gastar": quanto pode por dia, quanto ainda pode hoje e se o ritmo recente estoura o período
-  const ds = (n)=>`${n} dia${n===1? '' : 's'}`;
-  if(m.livre<=0) return `<div class="dash-day"><div class="dash-day-main neg">Sem margem para gastar até ${fmtDM(per.to)}.</div></div>`;
-  const over = al.leftToday<0, used = al.perDayStart>0? Math.min(100, Math.round(al.spentToday/al.perDayStart*100)) : 0;
-  return `<div class="dash-day">
-    <div class="dash-day-main"><b class="num pos">${fmtCurrency(al.perDay)}</b> por dia <span class="dash-day-sub">(${fmtCurrency(m.livre)} ÷ ${ds(al.per.daysLeft)}, hoje incluído)</span></div>
-    <div class="dash-bar dash-day-bar"><i style="width:${used}%;background:${over? 'var(--neg)' : 'var(--pos)'}"></i></div>
-    <div class="dash-day-today">${over? `Hoje: <b class="neg num">${fmtCurrency(-al.leftToday)}</b> acima do teto` : `Hoje: ainda pode gastar <b class="pos num">${fmtCurrency(al.leftToday)}</b>`}${al.spentToday>0? ` · gasto ${fmtCurrency(al.spentToday)} de ${fmtCurrency(al.perDayStart)}` : ''}</div>
-    ${al.runoutDate? `<div class="dash-day-warn">No ritmo dos últimos 7 dias, o livre acaba em <b>${fmtDM(al.runoutDate)}</b>.</div>` : ''}
-  </div>`;
-}
-function dashHealthHtml(ind){
+
+
+function dashHealthHtml(ind, bare){
   if(ind.sem===ind.list.length) return '';   // ainda sem dados: não mostra um cartão vazio
   const get = (k)=>ind.list.find(i=>i.key===k), tiles = ['poupanca','compromissos','reserva'].map(get);
   tiles.push((ind.worst && !tiles.includes(ind.worst))? ind.worst : get('endividamento'));
   const badge = {verde:['green','No caminho'], amarelo:['gold','Atenção'], vermelho:['rust','Crítico'], sem:['grey','Sem dados']}, un = hasCycles()? 'ciclo' : 'mês';
-  return `<div class="dash-grid dash-health-wrap"><div class="card clickable dash-health" data-goto="relatorios" data-sub="indicadores">
+  const inner = `
     <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap"><div class="stat-label">Saúde financeira · ${un} atual</div><span class="dash-note" style="margin:0">${ind.verde} de ${ind.list.length} indicadores no caminho · ver todos</span></div>
     <div class="dash-health-grid">${tiles.map(it=>`<div class="dash-ind ind-${it.status}"><div class="stat-label">${escapeHtml(it.label)}</div><div class="dash-ind-v num">${escapeHtml(it.display)}</div><span class="badge ${badge[it.status][0]}">${badge[it.status][1]}</span></div>`).join('')}</div>
     ${ind.worst? `<div class="dash-note">Comece por aqui: <b>${escapeHtml(ind.worst.label)}</b>. ${escapeHtml(ind.worst.tip)}</div>` : ''}
-  </div></div>`;
+`;
+  return bare? `<div class="dp-health" data-goto="relatorios" data-sub="indicadores" role="button" tabindex="0">${inner}</div>` : `<div class="dash-grid dash-health-wrap"><div class="card clickable dash-health" data-goto="relatorios" data-sub="indicadores">${inner}</div></div>`;
 }
 function renderUpcomingList(items, startingBalance){
   if(!items.length) return `<div class="empty-state">${icon('calendar',28)}<strong>Nada por vir</strong><span>Nenhum lançamento pendente nesse período.</span></div>`;
@@ -4236,6 +4257,7 @@ function wireShell(){
   const scrim = document.getElementById('ms-scrim'); if(scrim) scrim.onclick = closeShellMenus;
   if(shellBound) return; shellBound = true;
   document.addEventListener('click',(e)=>{ const m = document.getElementById('account-menu'), a = document.getElementById('btn-account'); if(m && !m.hidden && !m.contains(e.target) && a && !a.contains(e.target)) closeShellMenus(); });
+  document.addEventListener('click',(e)=>{ if(!e.target.closest('.sim-menu-wrap')) document.querySelectorAll('.sim-menu').forEach(x=>x.hidden = true); });
   document.addEventListener('keydown',(e)=>{ if(e.key==='Escape') closeShellMenus(); });
 }
 async function bootApp(){
