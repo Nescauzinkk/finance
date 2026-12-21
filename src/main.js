@@ -2164,7 +2164,11 @@ function reguaHtml(rg, animate){
 }
 function wireRegua(root, rg){
   const tip = root.querySelector('.rg-tip'), plot = root.querySelector('.rg-plot'), btns = [...root.querySelectorAll('.rg-day')]; let shown = -1, touchFirst = false;
-  const place = (b)=>{ const w = tip.offsetWidth || 220, pw = plot.offsetWidth || 0; let left = b.offsetLeft + b.offsetWidth/2 - w/2; left = Math.max(0, Math.min(Math.max(0,pw-w), left)); tip.style.left = left+'px'; tip.style.bottom = (plot.offsetHeight + 36)+'px'; };
+  const place = (b)=>{   // ao lado da coluna, dentro da faixa da régua; vira para o outro lado quando não cabe
+    const w = tip.offsetWidth || 220, pw = plot.offsetWidth || 0; let left = b.offsetLeft + b.offsetWidth + 10;
+    if(left + w > pw) left = b.offsetLeft - w - 10;
+    tip.style.left = Math.max(0, Math.min(Math.max(0,pw-w), left))+'px'; tip.style.top = (plot.offsetTop + 4)+'px'; tip.style.bottom = 'auto';
+  };
   const show = (b)=>{ shown = +b.dataset.i; tip.innerHTML = rgTipHtml(rg.days[shown], rg.teto); tip.hidden = false; place(b); };
   const hide = ()=>{ shown = -1; tip.hidden = true; };
   const open = (i)=>{ planDay = rg.days[i].date; budTab = 'dia'; switchView('planejamento'); };
