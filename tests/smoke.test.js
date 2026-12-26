@@ -275,15 +275,15 @@ async function runVariant(variant,bundleText){
   visit('parcelamentos'); await wait(15); qa.parcelado=!temCartao || /ZZ parcelado/.test(flat(doc.getElementById('view-parcelamentos')));
   visit('recorrentes'); await wait(15); const rt=flat(doc.getElementById('view-recorrentes')); qa.fixa=/ZZ fixa/.test(rt); const rowA=[...doc.querySelectorAll('#view-recorrentes tbody tr')].find(tr=>/ZZ assina/.test(tr.textContent)); qa.assina=!!rowA && !!rowA.querySelector('.badge.gold'); const rowF=[...doc.querySelectorAll('#view-recorrentes tbody tr')].find(tr=>/ZZ fixa/.test(tr.textContent)); qa.fixaSemBadge=!!rowF && !rowF.querySelector('.badge.gold'); doc.querySelector('#view-recorrentes .subtab[data-rtab="receitas"]').click(); await wait(15); qa.salario=/ZZ salario/.test(flat(doc.getElementById('view-recorrentes')));
   doc.querySelector('#view-recorrentes .subtab[data-rtab="despesas"]').click(); await wait(15);
-  visit('lancamentos'); await wait(15); doc.getElementById('btn-new-lanc').click(); await wait(10);
-  qa.escolha=/O que você quer registrar/.test(flat(doc.getElementById('modal-root'))) && ['Despesa','Receita','Transferência','Guardar em meta'].every(t=>[...doc.querySelectorAll('#modal-root button')].some(b=>b.textContent.trim()===t)); closeModal();
+  visit('lancamentos'); await wait(15);
+  qa.escolha=!doc.getElementById('btn-new-lanc') && !/Novo lançamento/.test(flat(doc.getElementById('view-lancamentos')));   // um só botão "Novo" (o global): o duplicado saiu
   visit('cartao'); await wait(15); const bp=doc.getElementById('btn-new-purchase');
   if(bp && !bp.disabled){ bp.click(); await wait(10); qa.nova=/Nova despesa/.test(flat(doc.getElementById('modal-root'))) && doc.querySelector('#modal-form [name="how"]').value==='cartao'; closeModal(); } else { qa.nova=true; }
-  visit('planejamento'); await wait(15); doc.querySelector('#view-planejamento .ob-tab[data-obtab="dia"]').click(); await wait(15); doc.getElementById('btn-new-lanc-day').click(); await wait(10); qa.escolhaDia=/O que você quer registrar/.test(flat(doc.getElementById('modal-root'))); closeModal();
+  visit('planejamento'); await wait(15); doc.querySelector('#view-planejamento .ob-tab[data-obtab="dia"]').click(); await wait(15); doc.getElementById('btn-new-lanc-day').click(); await wait(10); qa.escolhaDia=/O que você quer registrar/.test(flat(doc.getElementById('modal-root'))) && ['Despesa','Receita','Transferência','Guardar em meta'].every(t=>[...doc.querySelectorAll('#modal-root button')].some(b=>b.textContent.trim()===t)); closeModal();
   doc.querySelector('#view-planejamento .ob-tab[data-obtab="visao"]').click(); await wait(15);
   // ---- Editar lançamento (mesmo formato do "+ Novo") ----
   const ed={};
-  const rowOfL=(txt)=>[...doc.querySelectorAll('#view-lancamentos tbody tr')].find(tr=>new RegExp(txt).test(tr.textContent));
+  const rowOfL=(txt)=>[...doc.querySelectorAll('#view-lancamentos .tx-row')].find(tr=>new RegExp(txt).test(tr.textContent));
   const goLanc=async()=>{ visit('lancamentos'); await wait(15); const tu=doc.querySelector('#view-lancamentos .lp-btn[data-lpmode="tudo"]'); if(tu){ tu.click(); await wait(15); } };
   await goLanc(); let rowE=rowOfL('ZZ café');
   if(rowE){
@@ -300,7 +300,7 @@ async function runVariant(variant,bundleText){
     const from=doc.querySelector('#modal-form [name="accountId"]').value; fillF({toAccountId:from}); ed.erroToast=await submitF(); await wait(15);
     ed.reabriu=/Editar lançamento/.test(flat(doc.getElementById('modal-root'))); closeModal();
   }
-  await goLanc(); const manyRows=[...doc.querySelectorAll('#view-lancamentos tbody tr')].slice(0,40);
+  await goLanc(); const manyRows=[...doc.querySelectorAll('#view-lancamentos .tx-row')].slice(0,40);
   for(const tr of manyRows){ const b=tr.querySelector('[data-edit]'); if(!b) continue; b.click(); await wait(8); const mt=flat(doc.getElementById('modal-root'));
     if(/veio de uma conta fixa|parcela de um parcelamento|parcela de uma dívida|receita fixa/.test(mt) && doc.getElementById('modal-form')){ ed.gerado=!vis('type') && !vis('how') && /Mudar aqui altera só/.test(mt); closeModal(); break; } closeModal(); }
   // ---- Dashboard: teto por dia e saúde financeira ----
@@ -351,6 +351,28 @@ async function runVariant(variant,bundleText){
   rgx.figuras=doc.querySelectorAll('#view-dashboard .dash-fig').length===3;
   const chip=[...doc.querySelectorAll('#view-dashboard .dash-chip')].find(c=>c.dataset.dmode==='30d'); if(chip){ chip.click(); await wait(20); rgx.trinta=doc.querySelectorAll('#view-dashboard .rg-day').length===30; const back=[...doc.querySelectorAll('#view-dashboard .dash-chip')].find(c=>c.dataset.dmode!=='30d'); if(back){ back.click(); await wait(20); } }
   info.rgx=rgx;
+  // ---- Fase 3: lista de lançamentos, gaveta de formulário ----
+  const lx={}; await goLanc();
+  lx.semTabela=!doc.querySelector('#view-lancamentos table') && !!doc.querySelector('#view-lancamentos .tx-list');
+  lx.dias=doc.querySelectorAll('#view-lancamentos .tx-day').length>=1; lx.linhas=doc.querySelectorAll('#view-lancamentos .tx-row').length>=1;
+  lx.linhaCompleta=[...doc.querySelectorAll('#view-lancamentos .tx-row')].slice(0,12).every(r=>r.querySelector('.tx-desc') && r.querySelector('.tx-val') && r.querySelector('.tx-status') && r.querySelector('.row-menu'));
+  lx.barra=doc.querySelectorAll('#view-lancamentos .lanc-bar .lb-fig').length===3 && !doc.querySelector('#view-lancamentos .grid-4');
+  lx.cats=!!doc.querySelector('#view-lancamentos details.lanc-breakdown');
+  const rm=doc.querySelector('#view-lancamentos .row-menu'); if(rm){ rm.querySelector('summary').click(); rm.open=true; lx.menuAbre=rm.open && !!rm.querySelector('[data-del]'); doc.body.click(); lx.menuFecha=!rm.open; rm.open=true; doc.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true})); lx.menuEsc=!rm.open; }
+  const pr=doc.querySelector('#view-lancamentos [data-mark-paid]');
+  if(pr){ const rid=pr.closest('.tx-row').dataset.id; pr.click(); await wait(15); lx.pagarAbre=!!doc.querySelector('#modal-root .modal.drawer') && /Marcar como (pago|recebido)/i.test(flat(doc.querySelector('#modal-root .dr-head')));
+    const f=doc.getElementById('modal-form'); if(f){ f.dispatchEvent(new w.Event('submit',{cancelable:true,bubbles:true})); await wait(25); }
+    const rowNow=doc.querySelector(`#view-lancamentos .tx-row[data-id="${rid}"]`); lx.pagou=!rowNow || (!rowNow.querySelector('[data-mark-paid]') && !!rowNow.querySelector('.badge.green')); } else { lx.pagarAbre=true; lx.pagou=true; }
+  const ft=doc.getElementById('f-tipo'), antes=doc.querySelectorAll('#view-lancamentos .tx-row').length;
+  if(ft){ ft.value='receita'; ft.dispatchEvent(new w.Event('change',{bubbles:true})); await wait(25); const dep=doc.querySelectorAll('#view-lancamentos .tx-row').length; lx.filtra=dep<antes && !!doc.getElementById('f-clear') && /\(ativos\)/.test(flat(doc.querySelector('#view-lancamentos .lf-more summary'))); const cl=doc.getElementById('f-clear'); if(cl){ cl.click(); await wait(25); } lx.limpa=doc.querySelectorAll('#view-lancamentos .tx-row').length===antes; }
+  // gaveta: abre pelo "+ Novo", trava a rolagem, fecha com X, com Esc e com Cancelar
+  await pick(0); const dr=doc.querySelector('#modal-root .modal.drawer');
+  lx.gaveta=!!dr && !!dr.querySelector('.dr-head h3') && !!dr.querySelector('.dr-body') && !!dr.querySelector('.dr-foot button[type="submit"]') && dr.getAttribute('role')==='dialog' && dr.getAttribute('aria-modal')==='true';
+  lx.trava=doc.documentElement.classList.contains('modal-open');
+  doc.getElementById('m-x').click(); lx.fechaX=!doc.querySelector('#modal-root .modal') && !doc.documentElement.classList.contains('modal-open');
+  await pick(0); doc.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true})); lx.fechaEsc=!doc.querySelector('#modal-root .modal') && !doc.documentElement.classList.contains('modal-open');
+  await pick(0); doc.getElementById('m-cancel').click(); lx.fechaCancel=!doc.querySelector('#modal-root .modal');
+  info.lx=lx;
   info.dh=dh;
   info.ed=ed;
   info.qa=qa;
@@ -410,7 +432,9 @@ async function main(){
     if(!shOk) console.log('    Casco inesperado:', JSON.stringify(sh2));
     const rx=r.info.rgx; const rxOk = rx.colunas>=28 && rx.colunas<=31 && rx.hoje && rx.rotulos && rx.eixo && rx.resumo && rx.abreDia && rx.menuFechado && rx.menuAbre && rx.menuFecha && rx.menuEsc && rx.panorama && rx.salva && rx.lembra && rx.removidos && rx.zonas && rx.figuras && rx.trinta;
     if(!rxOk) console.log('    Início novo inesperado:', JSON.stringify(rx));
-    const ok=r.errors.length===0 && r.problems.length===0 && r.temaTrocou && coerente && relOk && orcOk && fatOk && simOk && obOk && r.info.logo && metasOk && qaOk && edOk && dhOk && shOk && rxOk;
+    const lxo=r.info.lx; const lxOk=Object.values(lxo).every(v=>v!==false);
+    if(!lxOk) console.log('    Lista/gaveta inesperado:', JSON.stringify(lxo));
+    const ok=r.errors.length===0 && r.problems.length===0 && r.temaTrocou && coerente && relOk && orcOk && fatOk && simOk && obOk && r.info.logo && metasOk && qaOk && edOk && dhOk && shOk && rxOk && lxOk;
     console.log(`${ok?'PASSOU ':'FALHOU '} cenário "${v}": ${r.clicks} cliques nos 2 temas · abre em: Lançamentos=${r.info.lanc}, Relatórios=${r.info.rel}, Dashboard=${r.info.dash}`);
     r.errors.slice(0,10).forEach(e=>console.log('    erro:',e)); r.problems.slice(0,10).forEach(e=>console.log('    problema:',e));
     if(!coerente) console.log(`    período padrão inconsistente (esperado "${modo}" em todas as telas)`);

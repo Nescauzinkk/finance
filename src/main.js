@@ -94,6 +94,7 @@ const ICON_PATHS = {
   sparkles:'<path d="M12 3v4"/><path d="M12 17v4"/><path d="M3 12h4"/><path d="M17 12h4"/><path d="M5.6 5.6l2.8 2.8"/><path d="M15.6 15.6l2.8 2.8"/><path d="M18.4 5.6l-2.8 2.8"/><path d="M8.4 15.6l-2.8 2.8"/>',
   info:'<circle cx="12" cy="12" r="9"/><path d="M12 16v-5"/><path d="M12 8h.01"/>',
   logout:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
+  x:'<path d="M18 6L6 18"/><path d="M6 6l12 12"/>',
   more:'<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'
 };
 function icon(name,size){
@@ -1289,7 +1290,7 @@ function upcomingItems(daysAhead){
 
 /* ===================== MODAL SYSTEM ===================== */
 const modalRoot = ()=>document.getElementById('modal-root');
-function closeModal(){ modalRoot().innerHTML=''; }
+function closeModal(){ modalRoot().innerHTML=''; document.documentElement.classList.remove('modal-open'); }
 function confirmModal(title,message,onConfirm,confirmLabel,confirmClass){
   modalRoot().innerHTML = `
   <div class="modal-backdrop" data-close="1">
@@ -1378,11 +1379,12 @@ function openFormModal({title,fields,initial={},onSubmit,submitLabel,onDelete}){
     return fieldHtml(f,initial[f.name]);
   }).join('');
   modalRoot().innerHTML = `
-  <div class="modal-backdrop" data-close="1">
-    <div class="modal">
-      <h3>${escapeHtml(title)}</h3>
-      <form id="modal-form">${rows}
-        <div class="modal-actions">
+  <div class="modal-backdrop drawer-backdrop" data-close="1">
+    <div class="modal drawer" role="dialog" aria-modal="true" aria-labelledby="dr-title">
+      <form id="modal-form" class="dr-form">
+        <header class="dr-head"><h3 id="dr-title">${escapeHtml(title)}</h3><button type="button" class="dr-x" id="m-x" aria-label="Fechar">${icon('x',18)}</button></header>
+        <div class="dr-body">${rows}</div>
+        <div class="modal-actions dr-foot">
           ${onDelete?'<button type="button" class="btn danger" id="m-del" style="margin-right:auto">Excluir</button>':''}
           <button type="button" class="btn" id="m-cancel">Cancelar</button>
           <button type="submit" class="btn primary">${escapeHtml(submitLabel||'Salvar')}</button>
@@ -1390,7 +1392,9 @@ function openFormModal({title,fields,initial={},onSubmit,submitLabel,onDelete}){
       </form>
     </div>
   </div>`;
-  $('#m-cancel').onclick = closeModal;
+  document.documentElement.classList.add('modal-open');
+  $('#m-cancel').onclick = closeModal; $('#m-x').onclick = closeModal;
+  if(window.innerWidth>900){ const first = document.querySelector('#modal-form .dr-body input:not([type=hidden]):not([type=checkbox]), #modal-form .dr-body select'); if(first) first.focus(); }
   $('.modal-backdrop').onclick=(e)=>{ if(e.target.dataset.close) closeModal(); };
   wireCurrencyMasks(document.getElementById('modal-form'));
   if(onDelete){ $('#m-del').onclick = ()=>{ onDelete(); }; }
@@ -2372,21 +2376,48 @@ function catRowsHtml(map, total, kind){
     return `<div class="cat-row ${kind}"${attrs}><span class="cat-name">${escapeHtml(name)}</span><div class="cat-track"><i style="width:${Math.max(2,Math.min(100,pct)).toFixed(1)}%"></i></div><span class="cat-val num">${fmtCurrency(v)}</span><span class="cat-pct">${pct.toFixed(0)}%</span></div>`;
   }).join('');
 }
+function groupTxByDay(list){ const days = []; let cur = null; list.forEach(t=>{ const d = t.date || ''; if(!cur || cur.date!==d){ cur = {date:d, items:[]}; days.push(cur); } cur.items.push(t); }); return days; }
+function txDayLabel(date){ if(!date) return 'Sem data'; const y = date.slice(0,4); return fmtDayShort(date)+(y!==todayISO().slice(0,4)? '/'+y : ''); }
+function txDayNet(items){ return rnd2(items.reduce((a,t)=> t.type==='receita'? a+(Number(t.value)||0) : t.type==='despesa'? a-(Number(t.value)||0) : a, 0)); }
+function txMetaText(t){
+  const acc = (id)=>(state.accounts.find(a=>a.id===id)||{}).name || '—';
+  if(t.type==='ajuste') return 'Ajuste de saldo';
+  if(t.goalId) return `Transferência: de ${acc(t.accountId)} para a meta`;
+  if(t.fromGoalId) return `Transferência: da meta para ${acc(t.toAccountId)}`;
+  if(t.type==='transferencia') return `Transferência: de ${acc(t.accountId)} para ${acc(t.toAccountId)}`;
+  const parts = [t.category || 'Sem categoria']; if(t.paymentMethod && t.paymentMethod!=='—') parts.push(t.paymentMethod);
+  return parts.join(', ');
+}
+function lancRowHtml(t){
+  const today = todayISO(), late = t.status==='pendente' && t.date && t.date<today && (t.type==='receita' || t.type==='despesa');
+  const notes = [t.purchaseDate && t.purchaseDate!==t.date? 'compra em '+fmtDate(t.purchaseDate) : '', (!t.cardId && t.date && t.month!==monthKeyOf(t.date))? 'competência: '+monthLabelShort(t.month) : ''].filter(Boolean).join(', ');
+  const canPay = t.status==='pendente' && (t.type==='receita' || t.type==='despesa' || t.type==='transferencia');
+  const payLbl = t.type==='receita'? 'Marcar como recebido' : t.type==='transferencia'? 'Confirmar' : 'Marcar como pago';
+  const status = t.status==='pago'? '<span class="badge green">Pago</span>' : late? '<span class="badge rust">Atrasada</span>' : '<span class="badge gold">Pendente</span>';
+  const canUndo = t.status==='pago' && (t.type==='receita' || t.type==='despesa' || t.type==='transferencia');
+  const menu = `<details class="row-menu"><summary class="icon-btn" aria-label="Mais ações" title="Mais ações">${icon('more',18)}</summary><div class="row-menu-list">${t.type==='ajuste'? '' : `<button type="button" data-edit="${t.id}">${icon('edit',15)} Editar</button><button type="button" data-dup="${t.id}">${icon('copy',15)} Duplicar</button>`}${canUndo? `<button type="button" data-undo="${t.id}">${icon('undo',15)} Desfazer pagamento</button>` : ''}<button type="button" class="danger" data-del="${t.id}">${icon('trash',15)} Excluir</button></div></details>`;
+  return `<div class="tx-row" data-id="${t.id}">
+    <div class="tx-main"><div class="tx-desc">${escapeHtml(t.description)}${t.source!=='manual'? `<span class="badge grey">${sourceLabel(t.source)}</span>` : ''}</div><div class="tx-meta">${escapeHtml(txMetaText(t))}</div>${notes? `<div class="tx-note">${escapeHtml(notes)}</div>` : ''}</div>
+    <div class="tx-val num ${txClass(t)}">${txMoney(t)}</div>
+    <div class="tx-status">${status}${paidNote(t)}</div>
+    <div class="tx-actions">${canPay? `<button type="button" class="btn small" data-mark-paid="${t.id}">${payLbl}</button>` : ''}${menu}</div>
+  </div>`;
+}
+function lancListHtml(list, emptyMsg){
+  if(!list.length) return `<div class="card">${emptyState('wallet','Nenhum lançamento encontrado',emptyMsg)}</div>`;
+  return `<div class="tx-list">${groupTxByDay(list).map(g=>{ const net = txDayNet(g.items); return `<section class="tx-group"><div class="tx-day"><span>${escapeHtml(txDayLabel(g.date))}</span>${net!==0? `<span class="tx-day-sum num ${signClass(net)}">${net>0? '+' : '−'}${fmtCurrency(Math.abs(net))}</span>` : ''}</div>${g.items.map(lancRowHtml).join('')}</section>`; }).join('')}</div>`;
+}
 function lancSummaryHtml(rows, per, anyFilter){
+  // uma barra fina com as três somas (no lugar de quatro cartões) e o detalhe por categoria recolhido
   const s = lancSummary(rows);
+  const fig = (label,val,cls,note)=>`<div class="lb-fig"><span class="lb-l">${label}</span><b class="lb-v num ${cls}">${val}</b><span class="lb-n">${note}</span></div>`;
   return `<div class="lanc-summary">
-    <div class="grid grid-4">
-      <div class="card"><div class="stat-label">Receitas</div><div class="stat-value pos num">${fmtCurrency(s.rec.total)}</div>
-        <div class="stat-foot">Recebido <b class="pos">${fmtCurrency(s.rec.done)}</b> · A receber <b class="pos">${fmtCurrency(s.rec.pend)}</b></div><div class="stat-foot">${s.rec.n} lançamento(s)</div></div>
-      <div class="card"><div class="stat-label">Despesas</div><div class="stat-value neg num">${fmtCurrency(s.des.total)}</div>
-        <div class="stat-foot">Pago <b class="neg">${fmtCurrency(s.des.done)}</b> · A pagar <b class="neg">${fmtCurrency(s.des.pend)}</b></div><div class="stat-foot">${s.des.n} lançamento(s)</div></div>
-      <div class="card"><div class="stat-label">Saldo do período</div><div class="stat-value ${s.saldo>=0?'pos':'neg'} num">${fmtCurrency(s.saldo)}</div>
-        <div class="stat-foot">Realizado <b class="${signClass(s.saldoDone)}">${fmtCurrency(s.saldoDone)}</b> · Pendente <b class="${signClass(s.saldoPend)}">${fmtCurrency(s.saldoPend)}</b></div><div class="stat-foot">Receitas − despesas</div></div>
-      <div class="card"><div class="stat-label">Destaques</div><div class="stat-value num" style="font-size:20px">${s.count} na lista</div>
-        <div class="stat-foot">${s.topD? 'Maior despesa: '+escapeHtml(s.topD.description)+' · <b class="neg">'+fmtCurrency(s.topD.value)+'</b>' : 'Sem despesas'}</div>
-        <div class="stat-foot">${s.topR? 'Maior receita: '+escapeHtml(s.topR.description)+' · <b class="pos">'+fmtCurrency(s.topR.value)+'</b>' : 'Sem receitas'}</div></div>
+    <div class="lanc-bar">
+      ${fig('Receitas',fmtCurrency(s.rec.total),'pos',`Recebido ${fmtCurrency(s.rec.done)}, a receber ${fmtCurrency(s.rec.pend)}`)}
+      ${fig('Despesas',fmtCurrency(s.des.total),'neg',`Pago ${fmtCurrency(s.des.done)}, a pagar ${fmtCurrency(s.des.pend)}`)}
+      ${fig('Saldo do período',fmtCurrency(s.saldo),s.saldo>=0? 'pos' : 'neg',`Realizado ${fmtCurrency(s.saldoDone)}, pendente ${fmtCurrency(s.saldoPend)}`)}
     </div>
-    <div class="help-text" style="margin:8px 0 0">${escapeHtml(per.label)}${anyFilter? ' · somas dos lançamentos filtrados' : ''}${s.skipped? ` · ${s.skipped} transferência(s)/ajuste(s) não entram nas somas` : ''} · vale a data em que o dinheiro mexeu.</div>
+    <div class="help-text" style="margin:8px 0 0">${escapeHtml(per.label)}: ${s.count} lançamento${s.count===1? '' : 's'}${anyFilter? ', somas só dos filtrados' : ''}${s.skipped? `. ${s.skipped} transferência(s) ou ajuste(s) não entram nas somas` : ''}. Vale a data em que o dinheiro mexeu.</div>
     <details class="lanc-breakdown"><summary>Ver por categoria</summary>
       <div class="grid grid-2" style="margin-top:12px">
         <div><div class="stat-label">Despesas por categoria</div>${catRowsHtml(s.catD, s.des.total, 'des')}</div>
@@ -2434,36 +2465,25 @@ RENDERERS.lancamentos = function(){
   const extraCats = Array.from(new Set(state.transactions.map(t=>t.category).concat(lancFilter.categoria!=='todos'? [lancFilter.categoria] : []).filter(n=>n && !definedCats.includes(n)))).sort();
   const catList = definedCats.concat(extraCats);
 
+  const filtersOpen = window.innerWidth>700 || anyFilter;
   $('#view-lancamentos').innerHTML = `
     <div class="view-head"><div><h1>Lançamentos</h1><div class="view-sub">Todas as receitas e despesas cadastradas</div></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="btn-export-csv">${icon('barchart',15)} Exportar CSV</button><button class="btn primary" id="btn-new-lanc">${icon('plus',15)} Novo lançamento</button></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="btn-export-csv">${icon('barchart',15)} Exportar CSV</button></div></div>
     ${lancPeriodBarHtml(lancPeriod)}
     ${lancSummaryHtml(list, per, anyFilter)}
-    <div class="toolbar">
-      <input type="text" id="f-busca" placeholder="Buscar por descrição ou categoria..." value="${escapeHtml(lancFilter.busca)}" style="min-width:220px">
-      <select id="f-tipo"><option value="todos">Todos os tipos</option><option value="receita" ${lancFilter.tipo==='receita'?'selected':''}>Receita</option><option value="despesa" ${lancFilter.tipo==='despesa'?'selected':''}>Despesa</option><option value="transferencia" ${lancFilter.tipo==='transferencia'?'selected':''}>Transferência</option><option value="ajuste" ${lancFilter.tipo==='ajuste'?'selected':''}>Ajuste</option></select>
-      <select id="f-cat"><option value="todos">Todas as categorias</option>${catList.map(n=>`<option value="${escapeHtml(n)}" ${lancFilter.categoria===n?'selected':''}>${escapeHtml(n)}</option>`).join('')}</select>${anyFilter? ' <button class="btn small" id="f-clear">Limpar filtros</button>' : ''}
-      <select id="f-status"><option value="todos">Todos os status</option><option value="pago" ${lancFilter.status==='pago'?'selected':''}>Pago</option><option value="pendente" ${lancFilter.status==='pendente'?'selected':''}>Pendente</option></select>
+    <div class="lf-bar">
+      <input type="text" id="f-busca" placeholder="Buscar por descrição ou categoria..." value="${escapeHtml(lancFilter.busca)}">
+      <details class="lf-more"${filtersOpen? ' open' : ''}><summary class="btn small">Filtros${anyFilter? ' (ativos)' : ''}</summary>
+        <div class="lf-fields">
+          <select id="f-tipo" aria-label="Tipo"><option value="todos">Todos os tipos</option><option value="receita" ${lancFilter.tipo==='receita'?'selected':''}>Receita</option><option value="despesa" ${lancFilter.tipo==='despesa'?'selected':''}>Despesa</option><option value="transferencia" ${lancFilter.tipo==='transferencia'?'selected':''}>Transferência</option><option value="ajuste" ${lancFilter.tipo==='ajuste'?'selected':''}>Ajuste</option></select>
+          <select id="f-cat" aria-label="Categoria"><option value="todos">Todas as categorias</option>${catList.map(n=>`<option value="${escapeHtml(n)}" ${lancFilter.categoria===n?'selected':''}>${escapeHtml(n)}</option>`).join('')}</select>
+          <select id="f-status" aria-label="Status"><option value="todos">Todos os status</option><option value="pago" ${lancFilter.status==='pago'?'selected':''}>Pago</option><option value="pendente" ${lancFilter.status==='pendente'?'selected':''}>Pendente</option></select>
+          ${anyFilter? '<button class="btn small" id="f-clear">Limpar filtros</button>' : ''}
+        </div>
+      </details>
     </div>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Tipo</th><th class="right">Valor</th><th>Pagamento</th><th>Status</th><th></th></tr></thead>
-      <tbody>${list.length? list.map(rowLanc).join('') : emptyRow(8,'wallet','Nenhum lançamento encontrado',(anyFilter || !per.all)? 'Tente outro período ou limpe os filtros.' : 'Cadastre receitas e despesas ou use os módulos de recorrentes e parcelamentos.')}</tbody>
-    </table></div>
+    ${lancListHtml(list, (anyFilter || !per.all)? 'Tente outro período ou limpe os filtros.' : 'Cadastre receitas e despesas ou use os módulos de recorrentes e parcelamentos.')}
   `;
-  function rowLanc(t){
-    const shifted = !t.cardId && t.date && t.month!==monthKeyOf(t.date);
-    const buyNote = t.purchaseDate && t.purchaseDate!==t.date? 'compra em '+fmtDate(t.purchaseDate) : '';
-    return `<tr>
-      <td>${fmtDate(t.date)}${buyNote?`<div class="help-text" style="margin:2px 0 0">${buyNote}</div>`:(shifted?`<div class="help-text" style="margin:2px 0 0">competência: ${monthLabelShort(t.month)}</div>`:'')}</td>
-      <td>${escapeHtml(t.description)}${t.source!=='manual'?`<span class="badge grey" style="margin-left:6px">${sourceLabel(t.source)}</span>`:''}</td>
-      <td>${escapeHtml(t.category||'—')}</td>
-      <td>${typeBadge(t.type)}</td>
-      <td class="right num ${txClass(t)}">${txMoney(t)}</td>
-      <td>${escapeHtml(t.paymentMethod||'—')}</td>
-      <td>${t.status==='pago'?'<span class="badge green">Pago</span>':'<span class="badge gold">Pendente</span>'}${paidNote(t)}</td>
-      <td>${t.type==='ajuste'? '' : `<button class="icon-btn" data-edit="${t.id}" title="Editar">${icon('edit',15)}</button><button class="icon-btn" data-dup="${t.id}" title="Duplicar">${icon('copy',15)}</button>`}${undoButtonHtml(t)}<button class="icon-btn" data-del="${t.id}" title="Excluir">${icon('trash',15)}</button></td>
-    </tr>`;
-  }
   let searchDebounce;
   $('#f-busca').oninput=e=>{ clearTimeout(searchDebounce); const val=e.target.value; searchDebounce=setTimeout(()=>{ lancFilter.busca=val; RENDERERS.lancamentos(); const inp=$('#f-busca'); if(inp){ inp.focus(); inp.setSelectionRange(val.length,val.length); } },300); };
   $$('.lp-btn').forEach(b=>b.onclick=()=>{ setPeriodMode(lancPeriod, b.dataset.lpmode); RENDERERS.lancamentos(); });
@@ -2480,7 +2500,7 @@ RENDERERS.lancamentos = function(){
   $('#f-tipo').onchange=e=>{lancFilter.tipo=e.target.value;RENDERERS.lancamentos();};
   $('#f-cat').onchange=e=>{lancFilter.categoria=e.target.value;RENDERERS.lancamentos();};
   $('#f-status').onchange=e=>{lancFilter.status=e.target.value;RENDERERS.lancamentos();};
-  $('#btn-new-lanc').onclick=()=>openLancNew();
+  $$('#view-lancamentos [data-mark-paid]').forEach(b=>b.onclick=()=>markTransactionPaid(b.dataset.markPaid));
   $$('[data-edit]').forEach(b=>b.onclick=()=>openLancModal(state.transactions.find(t=>t.id===b.dataset.edit)));
   $$('[data-undo]').forEach(b=>b.onclick=()=>undoPayment(b.dataset.undo));
   $$('[data-dup]').forEach(b=>b.onclick=()=>{
@@ -2572,7 +2592,7 @@ function openEditEntry(t, draft){
             {name:'status', label:'Situação', type:'select', options:[{value:'pendente',label:'Pendente'},{value:'pago',label:'Pago'}]}]},
       {name:'description', label:'O que foi?', type:'text', required:true},
       {row:[{name:'value', label:'Valor', type:'currency', required:true}, {name:'category', label:'Categoria', type:'select', options:names.map(n=>({value:n,label:n}))}]},
-      {name:'how', label:'Como foi pago?', type:'select', options:[{value:'conta',label:'Da minha conta (Pix, débito, dinheiro, boleto…)'}, ...(hasCards? [{value:'cartao',label:'No cartão de crédito'}] : [])]},
+      {name:'how', label:'Como foi pago?', type:'select', options:[{value:'conta',label:'Da minha conta (Pix, débito, boleto…)'}, ...(hasCards? [{value:'cartao',label:'No cartão de crédito'}] : [])]},
       {row:[{name:'accountId', label:'Conta', type:'select', options:accountOptions(t.accountId)}, {name:'toAccountId', label:'Para qual conta vai?', type:'select', options:accountOptions(t.toAccountId)}]},
       {row:[{name:'paymentMethod', label:'Forma', type:'select', options:['Dinheiro','PIX','Débito','Crédito','Transferência','Outro'].map(v=>({value:v,label:v}))}, {name:'cardId', label:'Cartão', type:'select', options:state.cards.map(c=>({value:c.id,label:c.name}))}]},
       {name:'cardHint', type:'note', html:'<span id="ee-hint"></span>'},
@@ -4262,7 +4282,8 @@ function wireShell(){
   if(shellBound) return; shellBound = true;
   document.addEventListener('click',(e)=>{ const m = document.getElementById('account-menu'), a = document.getElementById('btn-account'); if(m && !m.hidden && !m.contains(e.target) && a && !a.contains(e.target)) closeShellMenus(); });
   document.addEventListener('click',(e)=>{ if(!e.target.closest('.sim-menu-wrap')) document.querySelectorAll('.sim-menu').forEach(x=>x.hidden = true); });
-  document.addEventListener('keydown',(e)=>{ if(e.key==='Escape') closeShellMenus(); });
+  document.addEventListener('keydown',(e)=>{ if(e.key==='Escape'){ closeShellMenus(); document.querySelectorAll('details.row-menu[open]').forEach(d=>d.removeAttribute('open')); if(modalRoot().firstElementChild) closeModal(); } });
+  document.addEventListener('click',(e)=>{ document.querySelectorAll('details.row-menu[open]').forEach(d=>{ if(!d.contains(e.target)) d.removeAttribute('open'); }); });
 }
 async function bootApp(){
   initTheme();
@@ -4343,7 +4364,7 @@ function openNewExpense(opts){
     fields:[
       {name:'description', label:'O que foi?', type:'text', required:true},
       {row:[{name:'value', label:'Valor', type:'currency', required:true}, {name:'category', label:'Categoria', type:'select', options:categoryOptions('despesa')}]},
-      {name:'how', label:`Como você pagou, ou vai pagar?${hasCards? '' : ' (para usar cartão, cadastre um em Cartões)'}`, type:'select', options:[{value:'conta', label:'Da minha conta (Pix, débito, dinheiro, boleto…)'}, ...(hasCards? [{value:'cartao', label:'No cartão de crédito'}] : [])]},
+      {name:'how', label:`Como você pagou, ou vai pagar?${hasCards? '' : ' (para usar cartão, cadastre um em Cartões)'}`, type:'select', options:[{value:'conta', label:'Da minha conta (Pix, débito, boleto…)'}, ...(hasCards? [{value:'cartao', label:'No cartão de crédito'}] : [])]},
       {row:[{name:'accountId', label:'De qual conta sai?', type:'select', options:accountOptions()}, {name:'paymentMethod', label:'Forma', type:'select', options:methods}]},
       {row:[{name:'cardId', label:'Cartão', type:'select', options:state.cards.map(c=>({value:c.id,label:c.name}))}, {name:'count', label:'Parcelas (1 = à vista no cartão)', type:'number'}]},
       {name:'cardHint', type:'note', html:'<span id="ne-hint"></span>'},
